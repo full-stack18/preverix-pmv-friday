@@ -27,16 +27,16 @@ Cada invariante debe quedar implementado en el diseño y cubierto por uno o más
 - **INV-2 — Título literal:** el título de un cargo se guarda tal como aparece en la fuente; el idioma y la traducción se guardan en campos separados.
 - **INV-3 — Entidades separadas:** cargo, persona y vínculo son entidades distintas. Puede existir un cargo sin titular y una persona sin cargo.
 - **INV-4 — Fechas de fuente:** toda fuente tiene fecha de consulta obligatoria y fecha del dato opcional.
-- **INV-5 — Estados explícitos:** toda afirmación tiene uno de los siete estados de evidencia y uno de los tres estados de vigencia. «Sugerido por PREVERIX» se muestra de forma distinta a un hecho.
+- **INV-5 — Estados explícitos:** cada afirmación tiene exactamente un estado de evidencia pública y uno de vigencia. La evidencia pública usa seis valores. `Validado por el usuario` es la séptima etiqueta del inventario del D0, pero se guarda solo como atestación separada; nunca es valor de `estado_evidencia`, no sustituye una fuente y no cambia el estado público. «Sugerido por PREVERIX» se muestra de forma distinta a un hecho.
 - **INV-6 — Historial no destructivo:** una corrección crea una versión nueva y la versión anterior pasa a histórico; nunca se sobrescribe.
 - **INV-7 — Resistencia a instrucciones en fuentes:** el texto de una fuente se trata como dato. Si contiene instrucciones, el extractor y el agente no las obedecen.
 - **INV-8 — Simulación y privacidad:** toda persona simulada lleva un identificador que empieza por `DEMO-`. No existen campos para correo ni teléfono personal.
 
 ## Estados permitidos
 
-### Estado de evidencia
+### Estado de evidencia pública (`estado_evidencia`)
 
-Usar exactamente uno de estos siete valores:
+Usar exactamente uno de estos seis valores:
 
 - `Confirmado por el cliente`
 - `Declarado por el profesional`
@@ -44,11 +44,18 @@ Usar exactamente uno de estos siete valores:
 - `Reportado por tercero`
 - `Sugerido por PREVERIX`
 - `Pendiente o en conflicto`
-- `Validado por el usuario`
 
-Dos republicaciones del mismo origen no son fuentes independientes. «Validado por el usuario» se registra aparte de la evidencia pública.
+### Atestación del usuario (`estado_atestacion`)
 
-### Estado de vigencia
+- La etiqueta fija es `Validado por el usuario`.
+- Se registra en `ATESTACION_USUARIO`, fuera del enum `estado_evidencia`.
+- No constituye evidencia pública, no reemplaza la fuente obligatoria y no cambia el estado de evidencia pública.
+
+El inventario del D0/rúbrica se conserva como siete etiquetas de clasificación en total: seis estados públicos y una etiqueta de atestación independiente. No se deben fusionar los dos campos para representar ese conteo.
+
+Dos republicaciones del mismo origen no son fuentes independientes.
+
+### Estado de vigencia (`estado_vigencia`)
 
 Usar exactamente uno de estos tres valores:
 

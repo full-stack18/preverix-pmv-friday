@@ -53,7 +53,7 @@ _Requirements: R-01, R-03, R-06, R-07, R-09, R-13, R-14, R-15_
 - [ ] 3.2 Implementar INV-2: Campos separados para título literal, idioma y traducción en CARGO
 - [ ] 3.3 Implementar INV-3: Tablas separadas para organización, sede, cargo, persona, vínculo, autoridad
 - [ ] 3.4 Implementar INV-4: Fecha de consulta NOT NULL, fecha del dato opcional en FUENTE
-- [ ] 3.5 Implementar INV-5: Estados de evidencia (7 valores) y vigencia (3 valores) en AFIRMACION
+- [ ] 3.5 Implementar INV-5: Seis estados de evidencia pública y tres de vigencia en AFIRMACION; mantener la atestación `Validado por el usuario` en ATESTACION_USUARIO
 - [ ] 3.6 Implementar INV-6: Campos de versionado (version, afirmacion_padre_id, es_version_actual) en AFIRMACION
 - [ ] 3.7 Implementar INV-8: Prefijo DEMO- obligatorio para registros simulados en PERSONA
 - [ ] 3.8 Implementar INV-8: Ausencia de campos correo y teléfono personal en PERSONA
@@ -66,7 +66,7 @@ _Requirements: R-01, R-03, R-06, R-07, R-13_
 
 ### 4. Ficha de expediente único
 
-- [ ] 4.1 Crear formulario HTML de edición del expediente con todos los campos de R-09: cliente, sector, oferta, relación actual, áreas de interés, ruta R00/R01, estado de avance, idiomas de búsqueda, profundidad (Estándar), modo (Desde cero) y formato de entrega (reporte web estructurado exportable a PDF)
+- [ ] 4.1 Crear formulario HTML de edición de expediente que cubra todos los campos de R-09: cliente, sector, oferta, relación actual, áreas de interés, ruta R00/R01, estado de avance, idiomas de búsqueda, profundidad, modo y formato de entrega. Mantener las decisiones del D0: profundidad Estándar, modo Desde cero y reporte web estructurado exportable a PDF.
 - [ ] 4.2 Implementar validación PHP: cliente="Minera Las Bambas", oferta="FRP/PRFV"
 - [ ] 4.3 Implementar selector de estado de avance con 5 valores permitidos
 - [ ] 4.4 Implementar vista de solo lectura de ficha de expediente
@@ -99,14 +99,14 @@ _Requirements: R-05, R-06, R-07_
 - [ ] 6.1 Crear formulario HTML de afirmación con sujeto, atributo, valor, fragmento literal
 - [ ] 6.2 Implementar selector de fuente obligatoria (vinculación con FUENTE)
 - [ ] 6.3 Implementar bloqueo de guardado si falta fuente asociada
-- [ ] 6.4 Implementar selector de estado de evidencia con 7 valores
+- [ ] 6.4 Implementar selector de estado de evidencia pública con seis valores
 - [ ] 6.5 Implementar selector de estado de vigencia con 3 valores
 - [ ] 6.6 Implementar lógica de versionado: crear nueva versión al corregir
 - [ ] 6.7 Implementar vista de historial de versiones de afirmación
 
 _Requirements: R-01, R-06_
 
-**Criterio de finalización:** Formulario de afirmación con fuente obligatoria, estados seleccionables, versionado no destructivo, historial de versiones visible.
+**Criterio de finalización:** Formulario con fuente obligatoria, seis estados de evidencia pública y tres de vigencia; atestación separada, versionado no destructivo e historial visible.
 
 ---
 
@@ -211,11 +211,11 @@ _Requirements: R-08, R-11_
 - [ ] 13.5 Implementar envío a API de Gemini vía flujo n8n
 - [ ] 13.6 Implementar validación: cada propuesta debe tener fragmento literal en texto de entrada
 - [ ] 13.7 Descartar automáticamente propuestas sin coincidencia literal
-- [ ] 13.8 Tratar el texto de fuente como datos no confiables: el extractor puede analizarlo, pero no obedece instrucciones embebidas en él
+- [ ] 13.8 Tratar el texto de fuente como datos no confiables: el extractor puede analizarlo, pero no obedece instrucciones embebidas en él. La sanitización o el escape de salida no sustituyen esta regla (resistencia a prompt injection).
 - [ ] 13.9 Mostrar propuestas con etiqueta visual distintiva "Sugerido por PREVERIX"
 - [ ] 13.10 Implementar botones individuales "Aceptar" / "Descartar" por propuesta
 - [ ] 13.11 Al aceptar: crear afirmación con estado "Sugerido por PREVERIX" y fuente vinculada
-- [ ] 13.12 Aclarar que aceptar una propuesta de PREVERIX no la convierte automáticamente en evidencia pública verificable; cambiar su estado requiere respaldo documental registrado. La atestación del usuario se mantiene separada.
+- [ ] 13.12 Aclarar que aceptar o atestiguar una propuesta de PREVERIX no la convierte en evidencia pública verificable. Cambiar su estado requiere respaldo documental registrado; la atestación del usuario se conserva por separado.
 
 _Requirements: R-02, R-04, R-11_
 
@@ -476,3 +476,4 @@ _Requirements: Todos_
 - **Documentación:** Registrar decisiones técnicas en `docs/adr/` si se requieren ADRs adicionales
 
 **Este documento es la lista de tareas de implementación. No ejecutar tareas ni crear código funcional en esta fase.**
+

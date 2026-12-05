@@ -70,7 +70,7 @@ Se implementará un sistema de protección en tres capas:
 
 **INV-5 — Estados explícitos:**
 - Formularios de afirmación: selectores obligatorios para `estado_evidencia` y `estado_vigencia`
-- Si existe atestación del usuario: mostrar estado `Validado por el usuario` con indicador visual distintivo pero mantener `fuente_id` obligatorio
+- Si existe atestación del usuario: mostrar la etiqueta `Validado por el usuario` en un campo visual separado de `estado_evidencia`, mantener `fuente_id` obligatorio y no usar la atestación como evidencia pública
 
 **INV-6 — Historial no destructivo:**
 - Lógica de corrección: al editar afirmación, crear registro nuevo con `version = version_anterior + 1`, `afirmacion_padre_id = id_anterior`, `es_version_actual = true`
@@ -152,7 +152,7 @@ Se implementará un sistema de protección en tres capas:
 | R-03 Separación de entidades del directorio | INV-3 | Tablas independientes: ORGANIZACION, SEDE, CARGO, PERSONA, VINCULO, AUTORIDAD |
 | R-06 Separación de fechas y vigencia | INV-4, INV-5, INV-6 | Campos separados en FUENTE, estados NOT NULL en AFIRMACION, versionado con `es_version_actual` |
 | R-07 Registro exclusivo de personas oficiales | INV-8 | Campo `es_simulado`, prefijo `DEMO-`, ausencia de columnas `correo_personal` y `telefono_personal` |
-| R-13 Validación manual del usuario | INV-5 | Tabla ATESTACION_USUARIO separada, estado `Validado por el usuario` distinguido visualmente |
+| R-13 Validación manual del usuario | INV-5 | Tabla ATESTACION_USUARIO separada; la etiqueta `Validado por el usuario` no forma parte del enum de evidencia pública |
 | R-14 Alias de búsqueda bilingüe | INV-2 | Campos separados: `titulo_literal`, `alias_espanol`, `alias_ingles`; exportación solo de literal |
 
 ## Notas de implementación
@@ -165,3 +165,4 @@ Los detalles específicos de implementación (restricciones CHECK, índices de b
 - `design.md`: Data Models, Key Constraints and Rules
 - `reglas-preverix.md`: Ocho invariantes de diseño obligatorios (INV-1 a INV-8)
 - `tasks.md`: Tareas 2.1-2.12 (modelo de datos), 3.1-3.8 (implementación de invariantes)
+

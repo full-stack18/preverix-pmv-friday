@@ -2,11 +2,15 @@
 
 **Equipo:** FRIDAY
 
+**Integrante:** Chaupin Sota Juan
+
 ## Descripción
 
-PREVERIX es la especificación de un PMV web para apoyar la prospección comercial B2B mediante evidencia pública organizada y verificable. Esta entrega documenta sus requisitos, diseño y plan de implementación; todavía no contiene el sistema funcional.
-
-El usuario es un integrante del equipo comercial que prospectará una empresa corporativa a la que nunca se le ha vendido. El sistema organiza fuentes públicas, afirmaciones con trazabilidad, un directorio que separa entidades, herramientas asistidas por IA y recomendaciones estratégicas basadas en evidencia revisada.
+PREVERIX es un PMV web para apoyar la prospección comercial B2B mediante evidencia pública verificable.  
+Organiza fuentes, afirmaciones trazables y un directorio que separa organizaciones, cargos, personas y vínculos.  
+Incluye un extractor de IA, un auditor de investigación y un agente estratega con recomendaciones trazables.  
+El usuario consulta manualmente fuentes oficiales; PREVERIX no realiza búsquedas masivas ni contacta a la empresa.  
+Esta entrega contiene la especificación del PMV y su plan; todavía no contiene el sistema funcional.
 
 ## Hitos de éxito
 
@@ -23,7 +27,7 @@ El PMV contempla seis componentes:
 2. **Base de evidencias:** Repositorio estructurado con URL oficial, fecha del dato, fecha de consulta, fragmento textual, estado de evidencia y estado de vigencia
 3. **Directorio y mapa:** Tabla relacional que separa empresa, sede, cargo literal, persona (opcional: solo real oficial o `DEMO-`), vínculo laboral y atributo de autoridad de compra
 4. **Extractor con IA:** Módulo asistido que analiza texto pegado por el usuario y propone afirmaciones bajo estado "Sugerido por PREVERIX"
-5. **Auditor:** Revisa la matriz, las fuentes, los estados y las fechas; identifica vacíos y propone acciones correctivas. No declara cobertura total.
+5. **Auditor:** Motor de reglas deterministas que valida estados de evidencia, separación de fechas, vigencia y bloquea afirmaciones sin respaldo
 6. **Agente estratega:** Generador de recomendaciones de avance (R00/R01) y consultas de búsqueda bilingües basadas en evidencias con estado y vigencia explícitos
 
 ### Exclusiones del alcance
@@ -41,6 +45,13 @@ Quedan fuera del PMV: múltiples clientes, búsqueda automática masiva, extracc
 
 ## Documentación de la especificación
 
+### Archivos de steering
+
+- [product.md](.kiro/steering/product.md)
+- [tech.md](.kiro/steering/tech.md)
+- [structure.md](.kiro/steering/structure.md)
+- [reglas-preverix.md](.kiro/steering/reglas-preverix.md)
+
 ### Requisitos y diseño
 
 - [Documento de requisitos (requirements.md)](.kiro/specs/preverix-pmv/requirements.md) - 15 requisitos en formato EARS con trazabilidad al D0
@@ -49,7 +60,6 @@ Quedan fuera del PMV: múltiples clientes, búsqueda automática masiva, extracc
 
 ### Validación y decisiones arquitectónicas
 
-- [Documento D0 — caso y requisitos originales](docs/D0.pdf)
 - [Documento de validación (validacion.md)](docs/validacion.md) - Trazabilidad de requisitos originales, cobertura de invariantes, registro de correcciones y uso de IA
 - [ADR-001: Protección de invariantes](docs/adr/ADR-001-invariantes.md) - Decisiones sobre restricciones de base de datos y validaciones de aplicación
 - [ADR-002: Versionado no destructivo](docs/adr/ADR-002-historial.md) - Decisiones sobre historial incremental de afirmaciones
@@ -62,7 +72,7 @@ El sistema implementa ocho invariantes de diseño obligatorios:
 - **INV-2:** Título literal — el título de un cargo se guarda tal como aparece en la fuente
 - **INV-3:** Entidades separadas — cargo, persona y vínculo son entidades distintas
 - **INV-4:** Fechas de fuente — toda fuente tiene fecha de consulta obligatoria y fecha del dato opcional
-- **INV-5:** Estados explícitos — toda afirmación tiene uno de los seis estados de evidencia pública y uno de los tres estados de vigencia
+- **INV-5:** Estados explícitos — cada afirmación tiene uno de seis estados de evidencia pública y uno de tres estados de vigencia; la etiqueta de atestación `Validado por el usuario` se almacena por separado. El inventario del D0 reúne siete etiquetas: seis públicas y una de atestación.
 - **INV-6:** Historial no destructivo — una corrección crea una versión nueva y la versión anterior pasa a histórico
 - **INV-7:** Resistencia a instrucciones en fuentes — el texto de una fuente se trata como dato no confiable
 - **INV-8:** Simulación y privacidad — toda persona simulada lleva identificador `DEMO-`; no existen campos para correo ni teléfono personal

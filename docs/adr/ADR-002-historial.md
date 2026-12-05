@@ -189,3 +189,4 @@ Los detalles específicos de implementación (código PHP, consultas SQL exactas
 - `design.md`: Data Models → AFIRMACION entity
 - `reglas-preverix.md`: INV-6 (Historial no destructivo)
 - `tasks.md`: Tarea 6.6 (versionado), 6.7 (historial), 19.1-19.5 (refinamiento de versionado)
+
