@@ -16,7 +16,7 @@ La siguiente tabla traza los 8 requisitos originales del D0 (REQ-01 a REQ-08) ha
 | **REQ-04** | Estados de evidencia | Asignar estado "Sugerido por PREVERIX" a propuestas de IA e impedir exportación como hecho verificado | **R-04** Marcado de propuestas de IA | Requirement 4, criterios 4.1, 4.2, 4.3, 4.4 |
 | **REQ-05** | Estados de evidencia | Marcar segunda fuente como "Duplicada de origen" y prohibir "Corroborado por fuentes independientes" | **R-05** Detección de republicaciones | Requirement 5, criterios 5.1, 5.2, 5.3 |
 | **REQ-06** | Vigencia y fechas | Mantener separadas fecha del dato y fecha de consulta; exigir estado de vigencia | **R-06** Separación de fechas y vigencia | Requirement 6, criterios 6.1 a 6.8 |
-| **REQ-07** | Regla de datos | Bloquear registro de persona sin fuente oficial o de redes sociales; exigir formato DEMO- | **R-07** Registro exclusivo de personas oficiales | Requirement 7, criterios 7.1, 7.2, 7.3, 7.4 |
+| **REQ-07** | Regla de datos | Bloquear registro de persona sin fuente oficial o de redes sociales; exigir formato DEMO- | **R-07** Registro exclusivo de personas oficiales | Requirement 7, criterios 7.1, 7.2, 7.3, 7.4 y 7.5 |
 | **REQ-08** | Libre (Resultado parcial) | Registrar consulta sin resultados, declarar causa del vacío y emitir resultado parcial sin exhaustividad | **R-08** Declaración de resultados parciales | Requirement 8, criterios 8.1, 8.2, 8.3 |
 
 **Observaciones:**
@@ -42,7 +42,7 @@ Las siguientes tablas verifican la cobertura de las 8 invariantes obligatorias e
 | **INV-5** | Estados explícitos: toda afirmación tiene uno de los seis estados de evidencia pública y uno de los tres estados de vigencia. "Validado por el usuario" es una atestación separada | R-06 Separación de fechas y vigencia | 6.5 (seis estados de evidencia pública y tres estados de vigencia), 6.8 (atestación separada) |
 | **INV-6** | Historial no destructivo: una corrección crea una versión nueva y la anterior se conserva | R-06 Separación de fechas y vigencia | 6.6 (creación de versión), 6.7 (consulta ordenada del historial) |
 | **INV-7** | Resistencia a instrucciones en fuentes: el texto de una fuente se trata como dato | R-02 Resistencia a inyección en fuentes | 2.1 (procesamiento como dato), 2.2 (consulta de solo lectura), 2.3 (sanitización sin alteración semántica) |
-| **INV-8** | Simulación y privacidad: toda persona simulada lleva identificador DEMO-. No existen campos para correo ni teléfono personal | R-07 Registro exclusivo de personas oficiales | 7.1 (bloqueo de persona sin fuente), 7.2 (validación de URLs prohibidas), 7.3 (formato DEMO- obligatorio), 7.4 (ausencia de campos de contacto) |
+| **INV-8** | Simulación y privacidad: toda persona simulada lleva identificador DEMO-. No existen campos para correo ni teléfono personal | R-07 Registro exclusivo de personas oficiales | 7.1 (bloqueo de persona sin fuente), 7.2 (validación de URLs prohibidas), 7.3 (formato DEMO- obligatorio), 7.4 (etiqueta "Dato de prueba" en el PDF), 7.5 (omisión de campos de correo y teléfono personales) |
 
 ### Cobertura en design.md
 
