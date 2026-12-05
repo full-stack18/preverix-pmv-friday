@@ -26,7 +26,9 @@ El PMV contempla seis componentes: ficha de expediente, base de evidencias, dire
 
 **Dato simulado:** registro ficticio identificado con prefijo `DEMO-` usado exclusivamente para pruebas o demostración.
 
-**Estado de evidencia:** clasificación del respaldo de una afirmación. Los siete valores permitidos son: `Confirmado por el cliente`, `Declarado por el profesional`, `Corroborado por fuentes independientes`, `Reportado por tercero`, `Sugerido por PREVERIX`, `Pendiente o en conflicto` y `Validado por el usuario`. Los primeros seis constituyen evidencia pública verificable; `Validado por el usuario` se origina en una atestación del usuario registrada en un campo separado, no constituye evidencia pública, no reemplaza la fuente obligatoria y no puede sustentar por sí solo una afirmación factual ni una recomendación basada en evidencia pública.
+**Estado de evidencia:** clasificación del respaldo público de una afirmación. Los seis valores permitidos son: `Confirmado por el cliente`, `Declarado por el profesional`, `Corroborado por fuentes independientes`, `Reportado por tercero`, `Sugerido por PREVERIX` y `Pendiente o en conflicto`. `Validado por el usuario` es la etiqueta de una atestación registrada en un campo separado; no forma parte de los estados de evidencia, no constituye evidencia pública, no reemplaza la fuente obligatoria y no puede sustentar por sí sola una afirmación factual ni una recomendación basada en evidencia pública.
+
+**Atestación del usuario:** registro independiente asociado a una afirmación para documentar conocimiento aportado por el usuario. Se identifica con la etiqueta `Validado por el usuario` y no modifica su estado de evidencia pública.
 
 **Estado de vigencia:** clasificación temporal de una afirmación. Valores permitidos: `vigente con evidencia`, `vigencia pendiente`, `histórico`.
 
@@ -140,13 +142,13 @@ El PMV contempla seis componentes: ficha de expediente, base de evidencias, dire
 
 6.4 CUANDO el usuario registre o edite una fuente, EL sistema DEBE almacenar la fecha de consulta obligatoria y la fecha del dato opcional como atributos de la fuente, no de la afirmación.
 
-6.5 CUANDO el usuario registre o edite una afirmación, EL sistema DEBE requerir la selección obligatoria de un estado de vigencia entre `vigente con evidencia`, `vigencia pendiente` o `histórico`, y la selección obligatoria de un estado de evidencia entre los siete valores permitidos: `Confirmado por el cliente`, `Declarado por el profesional`, `Corroborado por fuentes independientes`, `Reportado por tercero`, `Sugerido por PREVERIX`, `Pendiente o en conflicto` y `Validado por el usuario`; donde `Validado por el usuario` se asigna automáticamente cuando existe una atestación del usuario registrada en campo separado y no sustituye la obligación de vincular una fuente pública.
+6.5 CUANDO el usuario registre o edite una afirmación, EL sistema DEBE requerir la selección obligatoria de un estado de vigencia entre `vigente con evidencia`, `vigencia pendiente` o `histórico`, y la selección obligatoria de un estado de evidencia pública entre estos seis valores: `Confirmado por el cliente`, `Declarado por el profesional`, `Corroborado por fuentes independientes`, `Reportado por tercero`, `Sugerido por PREVERIX` o `Pendiente o en conflicto`. La etiqueta de atestación `Validado por el usuario` no es una opción de estos selectores y se registra por separado conforme al criterio 6.8.
 
 6.6 CUANDO el usuario corrija una afirmación existente, EL sistema DEBE crear una nueva versión de la afirmación con número de versión incremental, fecha de modificación y usuario responsable, y marcar la versión anterior como histórica sin sobrescribirla ni eliminarla.
 
 6.7 CUANDO el usuario consulte el historial de una afirmación, EL sistema DEBE mostrar todas las versiones registradas en orden cronológico inverso con indicador visual de versión actual y versiones históricas.
 
-6.8 CUANDO una afirmación tenga el estado `Validado por el usuario`, EL sistema DEBE mantener visible que este estado se origina en una atestación del usuario, distinguirlo visualmente de los seis estados de evidencia pública, y exigir que la afirmación mantenga vinculada al menos una fuente pública independientemente de la atestación del usuario.
+6.8 CUANDO exista una atestación del usuario asociada a una afirmación, EL sistema DEBE presentarla con la etiqueta `Validado por el usuario` en un campo o columna separado del estado de evidencia pública, mantener inalterado dicho estado y exigir que la afirmación conserve al menos una fuente pública vinculada. La atestación no sustituye la fuente ni se presenta como evidencia pública.
 
 ### Requirement 7: Registro exclusivo de personas oficiales (D0 REQ-07)
 
@@ -224,7 +226,7 @@ El PMV contempla seis componentes: ficha de expediente, base de evidencias, dire
 
 #### Acceptance Criteria
 
-12.1 CUANDO el usuario solicite recomendaciones al agente estratega, EL sistema DEBE consultar el expediente y el directorio mediante el servidor MCP de solo lectura y basar las recomendaciones únicamente en afirmaciones con evidencia pública verificable; si se incluye contexto adicional de atestaciones del usuario (campo `Validado por el usuario`), EL sistema DEBE mostrarlo en una sección separada etiquetada como "Contexto aportado por el usuario" sin presentarlo como evidencia pública.
+12.1 CUANDO el usuario solicite recomendaciones al agente estratega, EL sistema DEBE consultar el expediente y el directorio mediante el servidor MCP de solo lectura y basar las recomendaciones únicamente en afirmaciones con evidencia pública verificable; si existe una atestación del usuario, identificada con la etiqueta `Validado por el usuario`, EL sistema DEBE mostrarla en una sección separada etiquetada como "Contexto aportado por el usuario" sin presentarlo como evidencia pública.
 
 12.2 CUANDO el agente estratega genere un plan de avance, EL sistema DEBE devolver en JSON: paso recomendado, cargo objetivo, canal sugerido, nivel de pertinencia (escala 1-5), nivel de confianza (escala 1-5) e identificador de la fuente que respalda la recomendación.
 
@@ -240,9 +242,9 @@ El PMV contempla seis componentes: ficha de expediente, base de evidencias, dire
 
 13.1 CUANDO el usuario seleccione una afirmación existente, EL sistema DEBE ofrecer un botón "Validar con mi conocimiento" que abra un formulario de atestación independiente.
 
-13.2 CUANDO el usuario registre una validación manual, EL sistema DEBE almacenar en un campo de atestación separado: estado `Validado por el usuario`, fecha de validación, nombre de usuario y comentario opcional, sin modificar el campo de estado de evidencia pública original.
+13.2 CUANDO el usuario registre una validación manual, EL sistema DEBE almacenar en un campo de atestación separado: etiqueta `Validado por el usuario`, fecha de validación, nombre de usuario y comentario opcional, sin modificar el campo de estado de evidencia pública original.
 
-13.3 CUANDO el usuario exporte el reporte PDF, EL sistema DEBE mostrar el estado de evidencia pública y, si existe, el estado de atestación `Validado por el usuario` en columnas adyacentes pero diferenciadas.
+13.3 CUANDO el usuario exporte el reporte PDF, EL sistema DEBE mostrar el estado de evidencia pública y, si existe, la atestación identificada con la etiqueta `Validado por el usuario` en una columna adyacente pero diferenciada.
 
 ### Requirement 14: Alias de búsqueda bilingüe
 
@@ -287,3 +289,4 @@ El PMV contempla seis componentes: ficha de expediente, base de evidencias, dire
 | R-13 | Validación manual del usuario | — | Base de evidencias |
 | R-14 | Alias de búsqueda bilingüe | — | Directorio y mapa |
 | R-15 | Registro de avance y acciones del expediente | — | Ficha de expediente |
+

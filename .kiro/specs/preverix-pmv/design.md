@@ -16,7 +16,7 @@ Organización, Sede, Cargo, Persona, Vínculo laboral y Autoridad de compra se m
 
 ### Estados de evidencia y atestación del usuario
 
-El sistema distingue seis estados de evidencia pública verificable (`Confirmado por el cliente`, `Declarado por el profesional`, `Corroborado por fuentes independientes`, `Reportado por tercero`, `Sugerido por PREVERIX`, `Pendiente o en conflicto`) y un séptimo estado especial `Validado por el usuario` que se origina en una atestación del usuario registrada en campo separado. Las atestaciones no sustituyen fuentes públicas, no cambian el estado de evidencia pública de una afirmación y se muestran separadas en contexto adicional sin incorporarse como evidencia para recomendaciones.
+El campo `estado_evidencia` de AFIRMACION admite únicamente seis estados de evidencia pública verificable: `Confirmado por el cliente`, `Declarado por el profesional`, `Corroborado por fuentes independientes`, `Reportado por tercero`, `Sugerido por PREVERIX` y `Pendiente o en conflicto`. `Validado por el usuario` es la etiqueta de una atestación registrada en la entidad separada ATESTACION_USUARIO; no es un estado de evidencia ni modifica `estado_evidencia`. Las atestaciones no sustituyen fuentes públicas y se muestran en contexto adicional separado, sin incorporarse como evidencia para recomendaciones.
 
 ### Versionado no destructivo de afirmaciones
 
@@ -235,6 +235,7 @@ erDiagram
     ATESTACION_USUARIO {
         int id PK
         int afirmacion_id FK
+        string estado_atestacion
         string usuario
         date fecha_atestacion
         text comentario
@@ -339,11 +340,12 @@ erDiagram
 
 #### AFIRMACION
 - **INV-1:** `fuente_id` NOT NULL
-- **INV-5:** `estado_evidencia` ∈ {"Confirmado por el cliente", "Declarado por el profesional", "Corroborado por fuentes independientes", "Reportado por tercero", "Sugerido por PREVERIX", "Pendiente o en conflicto", "Validado por el usuario"}
+- **INV-5:** `estado_evidencia` ∈ {"Confirmado por el cliente", "Declarado por el profesional", "Corroborado por fuentes independientes", "Reportado por tercero", "Sugerido por PREVERIX", "Pendiente o en conflicto"} (seis estados públicos)
 - **INV-5:** `estado_vigencia` ∈ {"vigente con evidencia", "vigencia pendiente", "histórico"}
 - **INV-6:** Versionado no destructivo: al corregir, se crea nueva versión con `version` incremental y `afirmacion_padre_id` apuntando a la anterior
 - `es_version_actual` = true solo para la última versión; versiones anteriores se marcan false
-- Si `estado_evidencia` = "Validado por el usuario", debe existir registro en ATESTACION_USUARIO
+- La atestación `Validado por el usuario` se registra en ATESTACION_USUARIO y nunca como valor de `estado_evidencia`
+- `estado_atestacion` en ATESTACION_USUARIO tiene la etiqueta fija "Validado por el usuario"; no cambia el estado público de la afirmación
 - `sujeto`, `atributo`, `valor` y `fragmento_literal` NOT NULL
 
 #### ATESTACION_USUARIO
@@ -351,7 +353,8 @@ erDiagram
 - `afirmacion_id` NOT NULL
 - `usuario` NOT NULL
 - `fecha_atestacion` NOT NULL
-- Se registra independiente del `estado_evidencia` de la afirmación
+- `estado_atestacion` = "Validado por el usuario" (etiqueta fija, fuera del enum de evidencia pública)
+- Se registra independientemente del `estado_evidencia` de la afirmación y no lo modifica
 - Se muestra separada como "Contexto aportado por el usuario" en recomendaciones
 
 #### CELDA_MATRIZ
@@ -548,7 +551,7 @@ erDiagram
   - `valor` (string): Valor de la propiedad
   - `fragmento_literal` (string): Texto exacto de la fuente
   - `fuente_id` (integer, obligatorio): ID de FUENTE que respalda la afirmación
-  - `estado_evidencia` (string): Estado de evidencia de la afirmación
+  - `estado_evidencia` (string): Uno de los seis estados de evidencia pública definidos en INV-5
   - `estado_vigencia` (string): Estado de vigencia de la afirmación
 - `fecha_auditoria` (date, obligatorio): Fecha de ejecución
 - `usuario` (string, obligatorio): Usuario que solicita la auditoría
@@ -789,7 +792,7 @@ erDiagram
 | Pantalla | Propósito | Requisitos asociados | Elementos clave |
 |----------|-----------|----------------------|-----------------|
 | **1. Ficha de Expediente** | Visualizar y editar la ficha única del expediente con cliente, oferta, ruta, objetivo y avance R00/R01. Mostrar las tres decisiones de configuración (profundidad, modo, formato). | R-09, R-15 | - Formulario de edición con validaciones de cliente="Minera Las Bambas" y oferta="FRP/PRFV"<br>- Selector de estado de avance (Preparación inicial, Búsqueda activa R00, R00 cumplido, Prospección R01, R01 cumplido)<br>- Sección de hitos cumplidos (R00, R01) con fecha y evidencia<br>- Historial de acciones registradas en orden cronológico<br>- Botón "Exportar reporte PDF" |
-| **2. Registro de Fuentes y Afirmaciones** | Registrar fuentes públicas oficiales con URL, fechas de consulta y del dato, fragmento textual. Crear afirmaciones vinculadas a fuentes con estados de evidencia y vigencia. | R-01, R-05, R-06, R-13 | - Formulario de fuente con URL obligatoria, fecha de consulta obligatoria, fecha del dato opcional<br>- Validación de URLs prohibidas (redes sociales)<br>- Detección de republicaciones (marca "Duplicada de origen")<br>- Formulario de afirmación con sujeto, atributo, valor, fragmento literal<br>- Selector de estado de evidencia (7 valores) y estado de vigencia (3 valores)<br>- Botón "Validar con mi conocimiento" para registrar atestación del usuario<br>- Historial de versiones de afirmación con indicador de versión actual |
+| **2. Registro de Fuentes y Afirmaciones** | Registrar fuentes públicas oficiales con URL, fechas de consulta y del dato, fragmento textual. Crear afirmaciones vinculadas a fuentes con estados de evidencia y vigencia. | R-01, R-05, R-06, R-13 | - Formulario de fuente con URL obligatoria, fecha de consulta obligatoria, fecha del dato opcional<br>- Validación de URLs prohibidas (redes sociales)<br>- Detección de republicaciones (marca "Duplicada de origen")<br>- Formulario de afirmación con sujeto, atributo, valor, fragmento literal<br>- Selector de estado de evidencia pública (6 valores) y estado de vigencia (3 valores)<br>- Botón "Validar con mi conocimiento" para registrar atestación del usuario<br>- Historial de versiones de afirmación con indicador de versión actual |
 | **3. Directorio de Organización, Sedes, Cargos y Personas** | Mantener directorio con entidades separadas: organización, sede, cargo (título literal, idioma, traducción, alias bilingües), persona (oficial o simulada DEMO-), vínculo y autoridad de compra. | R-03, R-07, R-14 | - Vista de árbol o tabla con organización → sedes → cargos → personas<br>- Formulario de cargo con campos separados: título literal (obligatorio), idioma fuente (ISO 639-1), traducción (opcional), alias español, alias inglés<br>- Formulario de persona con validación de fuente oficial obligatoria o creación de registro simulado con prefijo DEMO-<br>- Sin campos de correo ni teléfono personal<br>- Indicador de autoridad de compra (Confirmada, Pendiente, No aplicable) con fuente asociada<br>- Búsqueda por palabra clave que consulta título literal y alias bilingües<br>- Exportación a PDF con solo título literal visible |
 | **4. Extractor de IA** | Pegar texto de fuente pública y recibir propuestas de afirmaciones en JSON. Revisar, editar, aceptar o descartar individualmente. Las propuestas aceptadas reciben estado "Sugerido por PREVERIX". | R-02, R-04, R-11 | - Área de texto para pegar contenido de fuente (máx 8000 caracteres)<br>- Selector de fuente registrada<br>- Botón "Analizar con IA"<br>- Lista de propuestas con fragmento literal, sujeto, atributo, valor<br>- Etiqueta visual distintiva "Sugerido por PREVERIX" en cada propuesta<br>- Botones individuales "Aceptar" / "Descartar" por propuesta<br>- Aviso: "Las propuestas aceptadas se marcan como 'Sugerido por PREVERIX' y no constituyen evidencia pública hasta validación adicional" |
 | **5. Auditor de Matriz** | Contrastar matriz de investigación (familias funcionales × niveles jerárquicos) con afirmaciones registradas. Reportar vacíos con tarea correctiva sugerida. | R-08, R-10 | - Tabla de matriz con celdas de familias funcionales (Compras de bienes, Procura de proyectos, Contratos) × niveles (Gerencia, Jefatura, Profesional)<br>- Indicador visual de cobertura por celda (con evidencia, vacío)<br>- Botón "Ejecutar auditoría"<br>- Reporte de vacíos con motivo, tarea correctiva y prioridad<br>- Resumen: total de celdas evaluadas, celdas con evidencia, celdas vacías, porcentaje de cobertura<br>- Aviso: "Esta auditoría no declara exhaustividad. Celdas vacías no implican inexistencia."<br>- Sección "Resultado parcial y limitaciones" con consultas sin resultados y causas |
@@ -855,7 +858,7 @@ Cada invariante tiene al menos una prueba de aceptación automatizada:
 
 - Verificar que reporte incluye fecha de consulta y fecha del dato en columnas separadas (R-06)
 - Verificar que solo título literal de cargo se exporta, sin alias bilingües (R-14)
-- Verificar que estado "Validado por el usuario" aparece en columna separada de estado de evidencia pública (R-13)
+- Verificar que la atestación con etiqueta "Validado por el usuario" aparece en columna separada del estado de evidencia pública y no lo modifica (R-13)
 - Verificar que registros simulados tienen etiqueta "Dato de prueba" (R-07)
 - Verificar que sección "Resultado parcial y limitaciones" incluye consultas sin resultados con causa documentada (R-08)
 
@@ -947,3 +950,4 @@ Cada invariante tiene al menos una prueba de aceptación automatizada:
 **Validaciones R-08, R-10:** Se implementan en Fase 2 con el auditor.
 
 **Validaciones R-09, R-15:** Se implementan en Fase 1 (ficha de expediente) y se refinan en Fase 3 (historial de acciones).
+
