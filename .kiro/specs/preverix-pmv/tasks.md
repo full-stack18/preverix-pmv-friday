@@ -6,7 +6,18 @@ Este plan de implementación deriva las tareas de `requirements.md` y `design.md
 
 El plan respeta estrictamente el stack tecnológico (PHP/XAMPP, MySQL, HTML/CSS/JS, API Gemini, MCP Python, n8n), las rutas definidas en `structure.md`, y el alcance de los 6 componentes del PMV. Las tareas están trazadas a los requisitos R-01 a R-15 y organizadas con dependencias claras entre waves de ejecución.
 
-**Este documento es la lista de tareas de implementación. No ejecutar tareas ni crear código funcional en esta fase.**
+**Alcance por fase:** esta lista conserva el plan amplio del Día 2. La aplicación del Día 3 implementa el subconjunto de nueve entidades y cuatro pantallas definido por la guía del Día 3; los módulos de IA y las otras entidades del diseño amplio siguen pendientes. El estado verificable de la entrega D3 está en `docs/bitacora-dia3.md`.
+
+### Registro de avance · Día 3
+
+- [x] Crear esquema MySQL del alcance D3 con nueve entidades y restricciones de los invariantes solicitados.
+- [x] Crear semilla con fuentes oficiales/simuladas, registros `DEMO-`, matriz 3×3, expediente, acciones y afirmaciones versionadas.
+- [x] Implementar P1 Ficha, P2 Directorio, P3 Detalle de evidencia y P4 Registrar/corregir en PHP/PDO.
+- [x] Documentar instalación local, prompts/explicaciones, enmiendas y fuentes oficiales.
+- [ ] Importar y ejecutar en XAMPP local; validar conteos y restricciones.
+- [ ] Grabar las pruebas V1–V5 y publicar el video de hasta 3 minutos en Padlet.
+
+Las tareas 2.3, 2.7 y 2.10 del modelo ampliado (Sede, Autoridad y Atestación como tablas) se difieren para el alcance D3. La semántica de `Validado por el usuario` y el motivo de la reducción a nueve entidades están en `docs/bitacora-dia3.md`.
 
 ## Tasks
 

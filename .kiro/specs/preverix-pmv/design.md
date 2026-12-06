@@ -4,6 +4,12 @@
 
 PREVERIX es un producto mínimo viable (PMV) web desarrollado para el equipo comercial del equipo FRIDAY que busca realizar su primera prospección a Minera Las Bambas, Perú, con una oferta de productos FRP/PRFV (rejillas, plataformas y tuberías). El sistema estructura evidencia pública verificable para identificar cargos o canales pertinentes (hito R00) y orientar la preparación hacia una primera solicitud de cotización (hito R01).
 
+### Enmienda de alcance para la implementación del Día 3
+
+La guía y rúbrica del Día 3 acotan la aplicación núcleo a nueve tablas: `organizacion`, `fuente`, `cargo`, `persona`, `vinculo`, `afirmacion`, `celda_matriz`, `expediente` y `accion`. Por ello, `sede`, `autoridad` y `atestacion_usuario` que aparecen en el modelo amplio de esta especificación se difieren; el SQL de D3 no las crea. La tabla `afirmacion` conserva referencias opcionales a una sola entidad de sujeto para este alcance reducido.
+
+Para el D3 evaluado, `estado_evidencia` usa las siete etiquetas del inventario exigido por la guía: los seis estados públicos y `Validado por el usuario`. En esta entrega esa última etiqueta es una clasificación aportada por el usuario, no evidencia pública; toda afirmación, incluida esa, mantiene una fuente obligatoria y no se presenta como verificación independiente. Esta decisión de implementación acota el requisito anterior de atestación separada y queda registrada en `docs/bitacora-dia3.md`.
+
 El diseño respeta estrictamente las seis reglas no negociables del caso: no inventar información, separar entidades conceptuales, no inferir inexistencia, tratar fuentes como datos no confiables, no declarar exhaustividad ni inferir autoridad, y declarar resultados parciales cuando corresponda. Implementa los ocho invariantes de diseño obligatorios (INV-1 a INV-8) mediante restricciones de base de datos, validaciones de aplicación y contratos de API explícitos.
 
 La arquitectura se compone de cinco contenedores: aplicación web PHP sobre XAMPP, base de datos MySQL, API de Gemini para componentes de IA, servidor MCP Python de solo lectura para acceso del agente estratega, y orquestador n8n para flujos definidos. No se utilizan frameworks web frontend; la interfaz se construye con HTML, CSS y JavaScript estándar.

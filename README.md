@@ -1,97 +1,59 @@
-# PREVERIX PMV
-
-**Equipo:** FRIDAY
+# PREVERIX PMV · Equipo FRIDAY
 
 **Integrante:** Chaupin Sota Juan
+**Entrega:** Día 3 · Base de evidencias y aplicación núcleo
 
-## Descripción
+PREVERIX organiza evidencia pública para preparar la prospección B2B del caso académico Minera Las Bambas y una oferta FRP/PRFV. La entrega del Día 3 incluye una aplicación PHP sin frameworks, una base MySQL y datos ficticios claramente marcados para demostrar el directorio. Los cargos y las personas `DEMO-` no representan trabajadores ni la estructura real de Minera Las Bambas.
 
-PREVERIX es un PMV web para apoyar la prospección comercial B2B mediante evidencia pública verificable.  
-Organiza fuentes, afirmaciones trazables y un directorio que separa organizaciones, cargos, personas y vínculos.  
-Incluye un extractor de IA, un auditor de investigación y un agente estratega con recomendaciones trazables.  
-El usuario consulta manualmente fuentes oficiales; PREVERIX no realiza búsquedas masivas ni contacta a la empresa.  
-Esta entrega contiene la especificación del PMV y su plan; todavía no contiene el sistema funcional.
+## Instalación local con XAMPP
 
-## Hitos de éxito
+1. Copia o clona el repositorio dentro de `C:\xampp\htdocs\preverix-pmv-friday` (Windows) o la carpeta `htdocs` de tu instalación de XAMPP.
+2. Abre XAMPP e inicia **Apache** y **MySQL**.
+3. Entra a `http://localhost/phpmyadmin`, crea una base vacía llamada `preverix_pmv` con cotejamiento `utf8mb4_unicode_ci`.
+4. Importa primero `database/schema.sql` y después `database/seed.sql`. La semilla es para una base vacía; no la vuelvas a importar sobre una base ya cargada.
+5. Copia `app/config.example.php` como `app/config.php`. Para XAMPP local, completa host, base, usuario y contraseña según tu instalación. `app/config.php` está excluido de Git.
+6. Abre `http://localhost/preverix-pmv-friday/app/`.
 
-- **R00:** Identificar un cargo o canal pertinente con evidencia documental
-- **R01:** Recibir la primera solicitud de cotización (RFQ) por una vía oficial
+La aplicación usa PDO, consultas preparadas y `utf8mb4`. El archivo de configuración real no se versiona. No se requiere Composer, npm ni framework.
 
-Ningún hito equivale a una venta garantizada. El sistema estructura información pero no cierra ventas.
+## Las cuatro pantallas
 
-## Alcance del PMV
+- **P1 · Ficha de expediente:** valida cliente, país, oferta y objetivo; permite guardar la ficha del caso.
+- **P2 · Directorio:** filtra cargos y personas por familia, nivel, estado de evidencia y vigencia. Distingue sugerencias y registros simulados; muestra cargos sin titular y personas sin cargo.
+- **P3 · Detalle y evidencia:** separa título original/traducción, muestra fuente enlazada y fechas, y conserva versiones históricas.
+- **P4 · Registrar/corregir:** exige fuente, atributo, valor y fragmento. Una corrección inserta otra versión; no reemplaza el valor anterior.
 
-El PMV contempla seis componentes:
+## Verificación de la semilla
 
-1. **Ficha de expediente:** Gestión de un único expediente con cliente, oferta, áreas de interés, ruta, objetivo y avance R00/R01
-2. **Base de evidencias:** Repositorio estructurado con URL oficial, fecha del dato, fecha de consulta, fragmento textual, estado de evidencia y estado de vigencia
-3. **Directorio y mapa:** Tabla relacional que separa empresa, sede, cargo literal, persona (opcional: solo real oficial o `DEMO-`), vínculo laboral y atributo de autoridad de compra
-4. **Extractor con IA:** Módulo asistido que analiza texto pegado por el usuario y propone afirmaciones bajo estado "Sugerido por PREVERIX"
-5. **Auditor:** Motor de reglas deterministas que valida estados de evidencia, separación de fechas, vigencia y bloquea afirmaciones sin respaldo
-6. **Agente estratega:** Generador de recomendaciones de avance (R00/R01) y consultas de búsqueda bilingües basadas en evidencias con estado y vigencia explícitos
+Tras importar, estas consultas permiten comprobar los mínimos del reto:
 
-### Exclusiones del alcance
+```sql
+SELECT COUNT(*) AS fuentes FROM fuente;
+SELECT COUNT(*) AS fuentes_oficiales FROM fuente WHERE es_simulada = 0;
+SELECT COUNT(*) AS fuentes_demo FROM fuente WHERE es_simulada = 1;
+SELECT COUNT(*) AS cargos FROM cargo;
+SELECT COUNT(*) AS personas_demo FROM persona WHERE es_simulada = 1;
+SELECT COUNT(*) AS vinculos FROM vinculo;
+SELECT COUNT(*) AS vinculos_sin_cargo FROM vinculo WHERE cargo_id IS NULL;
+SELECT COUNT(*) AS afirmaciones FROM afirmacion;
+SELECT estado_evidencia, COUNT(*) FROM afirmacion GROUP BY estado_evidencia;
+SELECT estado_vigencia, COUNT(*) FROM afirmacion GROUP BY estado_vigencia;
+SELECT COUNT(*) AS celdas_matriz FROM celda_matriz;
+SELECT hito, estado FROM accion ORDER BY id;
+```
 
-Quedan fuera del PMV: múltiples clientes, búsqueda automática masiva, extracción de redes sociales, análisis de archivos completos, organigramas complejos, enriquecimiento social, adivinación de contactos, verificación de identidad, correos o teléfonos personales, contacto directo con la empresa, envío automático de mensajes, generación de cotizaciones, pagos y garantía de ventas.
+## Pruebas de demostración
 
-## Stack tecnológico
+Consulta `docs/bitacora-dia3.md` para las cinco pruebas V1–V5, la enmienda al modelo del Día 2, las fuentes oficiales y las explicaciones que puede usar el equipo en su video.
 
-- **Backend:** PHP sobre XAMPP
-- **Base de datos:** MySQL
-- **Frontend:** HTML, CSS, JavaScript (sin frameworks)
-- **IA:** API de Gemini (Extractor, Auditor, Agente estratega)
-- **Integración:** Servidor MCP Python (solo lectura), orquestador n8n
-- **Entrega:** Reporte web estructurado con exportación a PDF
+## Archivos de la entrega
 
-## Documentación de la especificación
+- `database/schema.sql` — nueve tablas e invariantes de base de datos.
+- `database/seed.sql` — tres fuentes oficiales consultadas el 06/12/2026 y registros simulados con código `DEMO-`.
+- `app/` — aplicación PHP y `config.example.php` sin credenciales reales.
+- `docs/bitacora-dia3.md` — prompts, explicaciones, estado de tareas, enmiendas y fuentes.
+- `.kiro/specs/preverix-pmv/design.md` — diseño original y alcance implementativo del Día 3.
 
-### Archivos de steering
+## Límites de la demostración
 
-- [product.md](.kiro/steering/product.md)
-- [tech.md](.kiro/steering/tech.md)
-- [structure.md](.kiro/steering/structure.md)
-- [reglas-preverix.md](.kiro/steering/reglas-preverix.md)
-
-### Requisitos y diseño
-
-- [Documento de requisitos (requirements.md)](.kiro/specs/preverix-pmv/requirements.md) - 15 requisitos en formato EARS con trazabilidad al D0
-- [Documento de diseño (design.md)](.kiro/specs/preverix-pmv/design.md) - Arquitectura C4, modelo de datos con 12 entidades, contratos JSON de componentes de IA
-- [Plan de tareas (tasks.md)](.kiro/specs/preverix-pmv/tasks.md) - 153 subtareas organizadas en 3 fases con grafo de dependencias
-
-### Validación y decisiones arquitectónicas
-
-- [Documento de validación (validacion.md)](docs/validacion.md) - Trazabilidad de requisitos originales, cobertura de invariantes, registro de correcciones y uso de IA
-- [ADR-001: Protección de invariantes](docs/adr/ADR-001-invariantes.md) - Decisiones sobre restricciones de base de datos y validaciones de aplicación
-- [ADR-002: Versionado no destructivo](docs/adr/ADR-002-historial.md) - Decisiones sobre historial incremental de afirmaciones
-
-## Reglas no negociables
-
-El sistema implementa ocho invariantes de diseño obligatorios:
-
-- **INV-1:** Evidencia obligatoria — una afirmación sin fuente no se guarda
-- **INV-2:** Título literal — el título de un cargo se guarda tal como aparece en la fuente
-- **INV-3:** Entidades separadas — cargo, persona y vínculo son entidades distintas
-- **INV-4:** Fechas de fuente — toda fuente tiene fecha de consulta obligatoria y fecha del dato opcional
-- **INV-5:** Estados explícitos — cada afirmación tiene uno de seis estados de evidencia pública y uno de tres estados de vigencia; la etiqueta de atestación `Validado por el usuario` se almacena por separado. El inventario del D0 reúne siete etiquetas: seis públicas y una de atestación.
-- **INV-6:** Historial no destructivo — una corrección crea una versión nueva y la versión anterior pasa a histórico
-- **INV-7:** Resistencia a instrucciones en fuentes — el texto de una fuente se trata como dato no confiable
-- **INV-8:** Simulación y privacidad — toda persona simulada lleva identificador `DEMO-`; no existen campos para correo ni teléfono personal
-
-## Caso de uso: Minera Las Bambas
-
-**Cliente objetivo:** Minera Las Bambas (Perú)  
-**Sector:** Minería  
-**Oferta:** FRP/PRFV — rejillas, plataformas y tuberías  
-**Relación actual:** Nunca le ha vendido  
-**Profundidad:** Estándar  
-**Modo:** Desde cero  
-**Idiomas de búsqueda:** Español e Inglés
-
-## Estado del proyecto
-
-**Fase actual:** Día 2 - Especificación completa  
-**Próxima fase:** Día 3 - Implementación de tareas según plan definido
-
----
-
-**Nota:** Este es un proyecto educativo desarrollado como parte del reto PREVERIX. Los datos de Minera Las Bambas se utilizan únicamente con fines de demostración y no implican ninguna relación comercial real.
+La semilla no afirma que los cargos o las personas `DEMO-` existan en Las Bambas. No contiene correos ni teléfonos personales, ni registra contacto con la empresa. Las tres afirmaciones de organización remiten a páginas oficiales y mantienen `fecha_dato` en `NULL` cuando la página no presenta una fecha del dato.
