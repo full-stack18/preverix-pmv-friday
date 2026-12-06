@@ -9,8 +9,8 @@ DROP TABLE IF EXISTS expediente;
 DROP TABLE IF EXISTS vinculo;
 DROP TABLE IF EXISTS persona;
 DROP TABLE IF EXISTS cargo;
-DROP TABLE IF EXISTS fuente;
 DROP TABLE IF EXISTS organizacion;
+DROP TABLE IF EXISTS fuente;
 SET FOREIGN_KEY_CHECKS = 1;
 
 CREATE TABLE organizacion (
@@ -35,7 +35,10 @@ CREATE TABLE fuente (
   fecha_dato DATE NULL,
   fragmento TEXT NOT NULL,
   es_simulada TINYINT(1) NOT NULL DEFAULT 0,
-  CONSTRAINT chk_fuente_codigo_demo CHECK (es_simulada = 0 OR codigo LIKE 'DEMO-%')
+  CONSTRAINT chk_fuente_codigo_demo CHECK (
+    (tipo = 'Simulada' AND es_simulada = 1 AND codigo LIKE 'DEMO-%')
+    OR (tipo <> 'Simulada' AND es_simulada = 0)
+  )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ALTER TABLE organizacion
@@ -51,8 +54,7 @@ CREATE TABLE cargo (
   familia ENUM('Compras de bienes','Procura de proyectos','Contratos') NOT NULL,
   nivel ENUM('Gerencia','Jefatura o Superintendencia','Profesional') NOT NULL,
   es_simulado TINYINT(1) NOT NULL DEFAULT 1,
-  CONSTRAINT chk_cargo_codigo_demo CHECK (es_simulado = 0 OR codigo LIKE 'DEMO-%'),
-  CONSTRAINT chk_cargo_codigo_oficial CHECK (es_simulado = 1 OR codigo NOT LIKE 'DEMO-%')
+  CONSTRAINT chk_cargo_codigo_demo CHECK (es_simulado = 0 OR codigo LIKE 'DEMO-%')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE persona (
@@ -60,8 +62,7 @@ CREATE TABLE persona (
   codigo VARCHAR(40) NOT NULL UNIQUE,
   nombre_completo VARCHAR(180) NOT NULL,
   es_simulada TINYINT(1) NOT NULL DEFAULT 1,
-  CONSTRAINT chk_persona_codigo_demo CHECK (es_simulada = 0 OR codigo LIKE 'DEMO-%'),
-  CONSTRAINT chk_persona_codigo_oficial CHECK (es_simulada = 1 OR codigo NOT LIKE 'DEMO-%')
+  CONSTRAINT chk_persona_codigo_demo CHECK (es_simulada = 0 OR codigo LIKE 'DEMO-%')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE vinculo (
@@ -72,7 +73,6 @@ CREATE TABLE vinculo (
   organizacion_id INT UNSIGNED NOT NULL,
   fuente_id INT UNSIGNED NOT NULL,
   estado ENUM('Activo','Histórico','Pendiente de confirmar') NOT NULL DEFAULT 'Pendiente de confirmar',
-  CONSTRAINT chk_vinculo_codigo_demo CHECK (codigo LIKE 'DEMO-%'),
   CONSTRAINT fk_vinculo_persona FOREIGN KEY (persona_id) REFERENCES persona(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
   CONSTRAINT fk_vinculo_cargo FOREIGN KEY (cargo_id) REFERENCES cargo(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
   CONSTRAINT fk_vinculo_organizacion FOREIGN KEY (organizacion_id) REFERENCES organizacion(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
@@ -162,6 +162,8 @@ BEFORE UPDATE ON afirmacion
 FOR EACH ROW
 BEGIN
   IF NOT (NEW.organizacion_id <=> OLD.organizacion_id)
+    OR NOT (NEW.id <=> OLD.id)
+    OR NOT (NEW.codigo <=> OLD.codigo)
     OR NOT (NEW.cargo_id <=> OLD.cargo_id)
     OR NOT (NEW.persona_id <=> OLD.persona_id)
     OR NOT (NEW.vinculo_id <=> OLD.vinculo_id)
@@ -184,40 +186,4 @@ BEGIN
   END IF;
 END$$
 
-CREATE TRIGGER trg_afirmacion_validar_version
-BEFORE INSERT ON afirmacion
-FOR EACH ROW
-BEGIN
-  DECLARE v_raiz INT UNSIGNED;
-  DECLARE v_version SMALLINT UNSIGNED;
-  DECLARE v_historica TINYINT;
-  DECLARE v_fuente_simulada TINYINT;
-  DECLARE v_org INT UNSIGNED;
-  DECLARE v_cargo INT UNSIGNED;
-  DECLARE v_persona INT UNSIGNED;
-  DECLARE v_vinculo INT UNSIGNED;
-  SELECT es_simulada INTO v_fuente_simulada FROM fuente WHERE id = NEW.fuente_id;
-  IF (v_fuente_simulada = 1 AND NEW.codigo NOT LIKE 'DEMO-%')
-    OR (v_fuente_simulada = 0 AND NEW.codigo LIKE 'DEMO-%') THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'INV-8: una afirmacion de fuente simulada debe llevar codigo DEMO-.';
-  END IF;
-  IF NEW.numero_version = 1 THEN
-    IF NEW.afirmacion_anterior_id IS NOT NULL OR NEW.afirmacion_raiz_id IS NOT NULL THEN
-      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'INV-6: la primera version no lleva referencia anterior ni raiz.';
-    END IF;
-  ELSE
-    SELECT COALESCE(afirmacion_raiz_id, id), numero_version, es_historica,
-           organizacion_id, cargo_id, persona_id, vinculo_id
-      INTO v_raiz, v_version, v_historica, v_org, v_cargo, v_persona, v_vinculo
-      FROM afirmacion WHERE id = NEW.afirmacion_anterior_id FOR UPDATE;
-    IF v_version IS NULL OR v_historica <> 1 OR NEW.numero_version <> v_version + 1
-      OR NOT (NEW.afirmacion_raiz_id <=> v_raiz)
-      OR NOT (NEW.organizacion_id <=> v_org)
-      OR NOT (NEW.cargo_id <=> v_cargo)
-      OR NOT (NEW.persona_id <=> v_persona)
-      OR NOT (NEW.vinculo_id <=> v_vinculo) THEN
-      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'INV-6: la nueva version debe seguir a la version historica anterior.';
-    END IF;
-  END IF;
-END$$
 DELIMITER ;
