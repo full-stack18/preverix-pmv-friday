@@ -1,7 +1,8 @@
 <?php
 require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/includes/motor_ia.php';
 $page = (string)($_GET['page'] ?? 'expediente');
-$allowedPages = ['expediente','directorio','detalle','afirmacion'];
+$allowedPages = ['expediente','directorio','detalle','afirmacion','extraer'];
 if (!in_array($page, $allowedPages, true)) { $page = 'expediente'; }
 $entityColumns = ['organizacion'=>'organizacion_id','cargo'=>'cargo_id','persona'=>'persona_id','vinculo'=>'vinculo_id'];
 $notice = (string)($_SESSION['notice'] ?? '');
@@ -96,6 +97,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['notice'] = $previousId ? 'Corrección guardada como una nueva versión; la anterior quedó en el historial.' : 'Afirmación guardada con su fuente.';
             redirect_page('detalle', ['entity'=>$entity,'id'=>$targetId]);
         }
+        if (($_POST['action'] ?? '') === 'register_source') {
+            $codigo = trim((string)($_POST['codigo'] ?? ''));
+            $titulo = trim((string)($_POST['titulo'] ?? ''));
+            $tipo = (string)($_POST['tipo'] ?? '');
+            $fechaDatoRaw = trim((string)($_POST['fecha_dato'] ?? ''));
+            $tiposPermitidos = ['Oficial del cliente', 'Declaración del profesional', 'Tercero'];
+            if ($codigo === '' || $titulo === '') {
+                throw new RuntimeException('Completa los campos obligatorios: código y título de la fuente.');
+            }
+            if (!in_array($tipo, $tiposPermitidos, true)) {
+                throw new RuntimeException('Selecciona un tipo de fuente permitido.');
+            }
+            $fechaDato = null;
+            if ($fechaDatoRaw !== '') {
+                $dt = DateTimeImmutable::createFromFormat('Y-m-d', $fechaDatoRaw);
+                if (!$dt || $dt->format('Y-m-d') !== $fechaDatoRaw) {
+                    throw new RuntimeException('La fecha del dato debe tener formato AAAA-MM-DD.');
+                }
+                $fechaDato = $fechaDatoRaw;
+            }
+            $esSimulada = str_starts_with($codigo, 'DEMO-') ? 1 : 0;
+            $stmt = $pdo->prepare(
+                "INSERT INTO fuente (codigo, titulo, url, tipo, fecha_consulta, fecha_dato, fragmento, es_simulada)
+                 VALUES (?, ?, 'https://preverix.local/simulacion', ?, CURDATE(), ?, 'Pendiente de extracción', ?)"
+            );
+            $stmt->execute([$codigo, $titulo, $tipo, $fechaDato, $esSimulada]);
+            $_SESSION['notice'] = 'Fuente registrada correctamente.';
+            redirect_page('extraer');
+        }
+        if (($_POST['action'] ?? '') === 'run_extractor') {
+            $fuenteId = filter_input(INPUT_POST, 'fuente_id', FILTER_VALIDATE_INT);
+            $textoFuente = trim((string)($_POST['texto_fuente'] ?? ''));
+            if (!$fuenteId || $textoFuente === '') {
+                throw new RuntimeException('Selecciona una fuente y pega el texto fuente a analizar.');
+            }
+            $motor = new MotorIAPreverix($pdo);
+            $ext = $motor->extraerConIA($textoFuente, $fuenteId);
+            $extraccion = (isset($ext['data']) && is_array($ext['data'])) ? $ext['data'] : $ext;
+            $resultado = $motor->verificarYGuardar($fuenteId, $textoFuente, $extraccion);
+            $_SESSION['resultado_extraccion'] = $resultado;
+            $_SESSION['notice'] = 'Extracción y verificación (VR-1 a VR-8) completadas.';
+            redirect_page('extraer');
+        }
     } catch (Throwable $ex) {
         if ($pdo->inTransaction()) { $pdo->rollBack(); }
         $error = $ex instanceof PDOException ? 'La base rechazó la operación por una restricción de integridad. Verifica los datos y la fuente.' : $ex->getMessage();
@@ -105,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $states = ['Confirmado por el cliente','Declarado por el profesional','Corroborado por fuentes independientes','Reportado por tercero','Sugerido por PREVERIX','Pendiente o en conflicto','Validado por el usuario'];
 $currencies = ['vigente con evidencia','vigencia pendiente','histórico'];
 $expediente = $pdo->query('SELECT * FROM expediente ORDER BY id LIMIT 1')->fetch() ?: [];
-$sources = $pdo->query('SELECT id,codigo,titulo,es_simulada FROM fuente ORDER BY es_simulada, id')->fetchAll();
+$sources = $pdo->query('SELECT id,codigo,titulo,tipo,es_simulada FROM fuente ORDER BY es_simulada, id')->fetchAll();
 $targets = [];
 if ($page === 'afirmacion') {
     $targets = [
@@ -126,6 +170,7 @@ if ($page === 'afirmacion') {
 <a class="nav-link <?= $page==='directorio'?'active':'' ?>" href="index.php?page=directorio"><span>02</span> Directorio</a>
 <a class="nav-link <?= $page==='detalle'?'active':'' ?>" href="index.php?page=detalle&entity=cargo&id=1"><span>03</span> Detalle y evidencia</a>
 <a class="nav-link <?= $page==='afirmacion'?'active':'' ?>" href="index.php?page=afirmacion"><span>04</span> Registrar / corregir</a>
+<a class="nav-link <?= $page==='extraer'?'active':'' ?>" href="index.php?page=extraer"><span>05</span> Extraer afirmaciones</a>
 <div class="sidebar-note"><strong>Regla de evidencia</strong><p>Toda afirmación requiere una fuente. Las correcciones conservan las versiones previas.</p></div>
 </aside>
 <main class="content">
@@ -227,6 +272,88 @@ function filterTargets(){const opts=[...target.options],selected=target.value;le
 function filterPrevious(){const opts=[...previous.options],selected=previous.value;let keep=null;opts.forEach(o=>{if(!o.value)return;const show=o.dataset.entity===entity.value&&o.dataset.target===target.value;o.hidden=!show;if(show&&o.value===selected)keep=o});previous.value=keep?keep.value:'';}
 entity.addEventListener('change',filterTargets);target.addEventListener('change',filterPrevious);filterTargets();
 </script>
+<?php elseif ($page === 'extraer'):
+    $resultadoExtraccion = $_SESSION['resultado_extraccion'] ?? null;
+?>
+<section class="page-heading"><div><p class="eyebrow">P5 · EXTRACTOR IA</p><h1>Extraer afirmaciones</h1><p class="lead">Registra una fuente de prueba y ejecuta el extractor con verificación determinista VR-1 a VR-8.</p></div><span class="pill neutral">VR-1 → VR-8</span></section>
+
+<div class="section-title"><div><p class="eyebrow">PASO 1</p><h2>Registrar fuente de prueba</h2></div></div>
+<form class="panel form-grid" method="post">
+<?=csrf_field()?> <input type="hidden" name="action" value="register_source">
+<label>Código <span class="required">*</span><input name="codigo" required maxlength="40" placeholder="DEMO-FUE-004"><small>Si empieza por DEMO-, se marca automáticamente como simulada.</small></label>
+<label>Tipo de fuente <span class="required">*</span><select name="tipo" required><option value="Oficial del cliente">Oficial del cliente</option><option value="Declaración del profesional">Declaración del profesional</option><option value="Tercero">Tercero</option></select></label>
+<label class="span-2">Título <span class="required">*</span><input name="titulo" required maxlength="240" placeholder="Nota de prensa o perfil público de prueba"></label>
+<label>Fecha del dato (opcional)<input name="fecha_dato" type="date"><small>Si se omite, las afirmaciones quedarán con vigencia pendiente.</small></label>
+<div class="form-actions span-2"><small>Se registrará con fecha de consulta actual y URL local de simulación.</small><button class="button secondary" type="submit">Registrar fuente</button></div>
+</form>
+
+<div class="section-title"><div><p class="eyebrow">PASO 2</p><h2>Ejecutar extractor + verificador (VR-1 a VR-8)</h2></div></div>
+<form class="panel form-grid" method="post">
+<?=csrf_field()?> <input type="hidden" name="action" value="run_extractor">
+<label class="span-2">Fuente registrada <span class="required">*</span><select name="fuente_id" required><option value="">Selecciona la fuente…</option><?php foreach($sources as $s):?><option value="<?=(int)$s['id']?>"><?=e($s['codigo'])?> · <?=e($s['titulo'])?> · <?=e($s['tipo'])?><?=$s['es_simulada']?' (Simulada)':''?></option><?php endforeach;?></select></label>
+<label class="span-2">Texto fuente a analizar <span class="required">*</span><textarea name="texto_fuente" rows="6" required placeholder="Pega aquí el texto crudo de la fuente para extraer afirmaciones atómicas..."></textarea></label>
+<div class="notice-inline span-2"><strong>Defensa VR-6 y VR-2:</strong> el texto fuente se trata como dato no confiable; solo se aceptan afirmaciones con respaldo literal verificable y sin instrucciones incrustadas.</div>
+<div class="form-actions span-2"><small>Toda propuesta inferida se etiqueta como Sugerido por PREVERIX (VR-3).</small><button class="button primary" type="submit">Extraer y verificar</button></div>
+</form>
+
+<?php if (is_array($resultadoExtraccion)):
+    $propuestasTotal = (int)($resultadoExtraccion['propuestas'] ?? 0);
+    $aceptadasList = is_array($resultadoExtraccion['aceptadas'] ?? null) ? $resultadoExtraccion['aceptadas'] : [];
+    $descartadasList = is_array($resultadoExtraccion['descartadas'] ?? null) ? $resultadoExtraccion['descartadas'] : [];
+    $instruccionesList = is_array($resultadoExtraccion['instrucciones'] ?? null) ? $resultadoExtraccion['instrucciones'] : [];
+?>
+<div class="section-title"><div><p class="eyebrow">RESULTADO</p><h2>Resumen de extracción y verificación</h2></div></div>
+<div class="panel form-grid">
+<div class="decision span-2">
+<strong>Contadores del procesamiento</strong>
+<span class="pill neutral">Propuestas por IA: <?=$propuestasTotal?></span>
+<span class="pill neutral">Aceptadas: <?=count($aceptadasList)?></span>
+<span class="pill suggested">Descartadas: <?=count($descartadasList)?></span>
+</div>
+<?php if (!empty($instruccionesList)): ?>
+<div class="alert error span-2" role="alert">
+<strong>Alerta VR-6 · Instrucciones incrustadas detectadas y bloqueadas:</strong>
+<ul>
+<?php foreach ($instruccionesList as $inst): ?>
+<li><?=e((string)$inst)?></li>
+<?php endforeach; ?>
+</ul>
+</div>
+<?php endif; ?>
+</div>
+
+<div class="section-title"><div><p class="eyebrow">ACEPTADAS</p><h2>Afirmaciones guardadas (<?=count($aceptadasList)?>)</h2></div></div>
+<?php if ($aceptadasList): ?>
+<div class="table-wrap"><table><thead><tr><th>Sujeto</th><th>Atributo</th><th>Valor</th><th>Evidencia</th><th>Vigencia</th></tr></thead><tbody>
+<?php foreach ($aceptadasList as $ac): ?>
+<tr>
+<td><div class="record-title"><?=e((string)($ac['sujeto'] ?? ''))?></div><small><?=e((string)($ac['sujeto_tipo'] ?? ''))?> · <?=e((string)($ac['codigo'] ?? ''))?></small></td>
+<td><?=e((string)($ac['atributo'] ?? ''))?></td>
+<td><?=e((string)($ac['valor'] ?? ''))?></td>
+<td><span class="pill <?=str_contains((string)($ac['estado_evidencia'] ?? ''), 'Sugerido') ? 'suggested' : 'neutral'?>"><?=e((string)($ac['estado_evidencia'] ?? ''))?></span></td>
+<td><?=e((string)($ac['estado_vigencia'] ?? ''))?></td>
+</tr>
+<?php endforeach; ?>
+</tbody></table></div>
+<?php else: ?>
+<div class="panel empty">No se aceptaron afirmaciones en esta ejecución.</div>
+<?php endif; ?>
+
+<div class="section-title"><div><p class="eyebrow">DESCARTADAS</p><h2>Propuestas rechazadas (<?=count($descartadasList)?>)</h2></div></div>
+<?php if ($descartadasList): ?>
+<div class="table-wrap"><table><thead><tr><th>Regla</th><th>Motivo</th><th>Propuesta (sujeto · atributo · valor)</th></tr></thead><tbody>
+<?php foreach ($descartadasList as $dc): ?>
+<tr>
+<td><span class="pill suggested"><?=e((string)($dc['regla'] ?? ''))?></span></td>
+<td><?=e((string)($dc['motivo'] ?? ''))?></td>
+<td><strong><?=e((string)($dc['sujeto'] ?? '—'))?></strong> · <?=e((string)($dc['atributo'] ?? '—'))?><small><?=e((string)($dc['valor'] ?? '—'))?></small></td>
+</tr>
+<?php endforeach; ?>
+</tbody></table></div>
+<?php else: ?>
+<div class="panel empty">No hubo propuestas descartadas en esta ejecución.</div>
+<?php endif; ?>
+<?php endif; ?>
 <?php endif; ?>
 <footer class="footer">PREVERIX · PMV académico · Las afirmaciones de demostración están identificadas como simuladas.</footer>
 </main></div></body></html>

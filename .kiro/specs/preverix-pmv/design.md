@@ -958,3 +958,17 @@ Cada invariante tiene al menos una prueba de aceptación automatizada:
 
 **Validaciones R-09, R-15:** Se implementan en Fase 1 (ficha de expediente) y se refinan en Fase 3 (historial de acciones).
 
+## Enmienda D4-01: Tipos de fuente del extractor y registro de descartes
+
+Para habilitar el flujo del Extractor de IA y la lectura controlada del servidor MCP en el Día 4 sin romper la compatibilidad con el esquema núcleo del Día 3 (`database/schema.sql`), la migración `database/migration_dia4.sql` introduce dos cambios estructurales sobre `preverix_pmv` alineados con las reglas **VR-4** y **VR-8**, manteniendo intactos los invariantes **INV-1**, **INV-5**, **INV-6**, **INV-7** e **INV-8**:
+
+1. **Ampliación de `fuente.tipo` y ajuste de `chk_fuente_codigo_demo` (VR-4):**
+   - El ENUM `tipo` de la tabla `fuente` conserva los tres valores del Día 3 (`'Oficial institucional'`, `'Portal oficial de proveedores'`, `'Simulada'`) e incorpora `'Oficial del cliente'`, `'Declaración del profesional'` y `'Tercero'`. Esta ampliación permite clasificar explícitamente la procedencia de las fuentes ingresadas al extractor de IA según su naturaleza documental, manteniendo coherencia con la taxonomía de evidencia de INV-5.
+   - Antes de modificar la columna `tipo`, se elimina temporalmente la restricción `chk_fuente_codigo_demo` y luego se vuelve a crear de modo que `tipo = 'Simulada'` continúe exigiendo `es_simulada = 1` y `codigo LIKE 'DEMO-%'`, mientras que los restantes tipos puedan registrarse como `es_simulada = 0` o como `es_simulada = 1` únicamente cuando `codigo LIKE 'DEMO-%'`. Así, cualquier fuente de prueba o demostración tipificada como `'Oficial del cliente'`, `'Declaración del profesional'` o `'Tercero'` conserva trazabilidad obligatoria bajo prefijo `DEMO-` conforme a VR-4 e INV-8.
+
+2. **Creación de la tabla `descarte` y acceso MCP de solo lectura (VR-8):**
+   - Se crea la tabla `descarte` (`id`, `fuente_id`, `regla_codigo`, `motivo`, `sujeto_tipo`, `sujeto`, `atributo`, `valor`, `fragmento_literal`, `payload_json`, `creado_en`), con clave foránea obligatoria `fuente_id` hacia `fuente(id)`, para registrar de forma auditable toda propuesta generada por el extractor que sea rechazada por las reglas de validación determinista (VR-8) o descartada durante la revisión.
+   - Separar los descartes en su propia entidad evita que propuestas inválidas, sin `fragmento_literal` verificable en el texto de entrada o con intentos de inyección de instrucciones (INV-7), contaminen la tabla `afirmacion` o el historial de versiones (INV-6), al tiempo que preserva evidencia trazable (`regla_codigo`, `motivo` y `payload_json`) vinculada a su fuente de origen (INV-1).
+   - Complementariamente, la migración crea el usuario `'preverix_mcp_ro'@'localhost'` con privilegio exclusivo `GRANT SELECT ON preverix_pmv.*` para restringir las consultas del servidor MCP a operaciones de solo lectura.
+
+

@@ -31,6 +31,7 @@ yarn-error.log*
 # Dependencias y paquetes
 node_modules/
 vendor/
+.venv/
 *.zip
 *.tar.gz
 *.rar
