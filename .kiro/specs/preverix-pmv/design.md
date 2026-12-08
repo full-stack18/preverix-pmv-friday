@@ -971,4 +971,88 @@ Para habilitar el flujo del Extractor de IA y la lectura controlada del servidor
    - Separar los descartes en su propia entidad evita que propuestas inválidas, sin `fragmento_literal` verificable en el texto de entrada o con intentos de inyección de instrucciones (INV-7), contaminen la tabla `afirmacion` o el historial de versiones (INV-6), al tiempo que preserva evidencia trazable (`regla_codigo`, `motivo` y `payload_json`) vinculada a su fuente de origen (INV-1).
    - Complementariamente, la migración crea el usuario `'preverix_mcp_ro'@'localhost'` con privilegio exclusivo `GRANT SELECT ON preverix_pmv.*` para restringir las consultas del servidor MCP a operaciones de solo lectura.
 
+## Enmienda D5-01: Persistencia de auditoría, herramientas MCP ampliadas, Plan R01 y endpoints API
+
+Para habilitar en el Día 5 la persistencia de informes del Auditor de Vacíos, la consulta ampliada del servidor MCP de solo lectura, la validación determinista del Plan Estratégico R01 y la exposición vía API HTTP sin alterar las tablas ni restricciones del Día 3 (`database/schema.sql`) ni del Día 4 (`database/migration_dia4.sql`), la migración idempotente `database/migration_dia5.sql` incorpora dos nuevas tablas (`informe_auditoria` y `accion_r01`) y otorga explícitamente privilegios `SELECT` sobre ambas a `'preverix_mcp_ro'@'localhost'`.
+
+### 1. Contrato del Auditor de Vacíos (5 estados de celda y frase de cierre textual)
+
+El Auditor de Vacíos evalúa la matriz `celda_matriz` contrastando cada celda (`familia` × `nivel`) contra las afirmaciones activas (`afirmacion.es_historica = 0`) con estado de evidencia pública distinto de `'Sugerido por PREVERIX'` (conforme a R-10.1 e INV-1). El contrato reconoce de forma estricta los **cinco estados de celda** definidos en `celda_matriz.estado`:
+
+| Estado de celda (`celda_matriz.estado`) | Significado operativo en la auditoría | Contabilización como vacío | Regla aplicable |
+|---|---|---|---|
+| `No iniciada` | Celda con hipótesis y consultas definidas, sin búsquedas registradas aún. | Sí (vacío pendiente de búsqueda) | R-10.2 |
+| `En progreso` | Búsqueda en curso sin evidencia pública consolidada suficiente. | Sí (vacío en gestión parcial) | R-08, R-10.2 |
+| `Con evidencia` | Celda respaldada por al menos una afirmación activa con `fuente_id` válido y `estado_evidencia` público distinto de `'Sugerido por PREVERIX'`. | No (celda cubierta con evidencia) | R-10.1, INV-1 |
+| `Bloqueada` | Celda cuya verificación quedó impedida por restricción de acceso, falta de publicación o causa documentada. | Sí (vacío con causa explícita) | R-08.1 |
+| `No aplicable` | Celda descartada por alcance para el caso actual (p. ej. `aplicabilidad = 'No'`). | Excluida del conteo de vacíos activos | R-10.3 |
+
+**Reglas del contrato de salida del Auditor (`informe_auditoria`):**
+- `total_vacios` (`INT NOT NULL`): cantidad de celdas evaluadas que permanecen sin cobertura pública verificable (excluyendo las celdas en estado `'No aplicable'` y sin contar afirmaciones `'Sugerido por PREVERIX'` como cobertura válida).
+- `origen` (`VARCHAR(50) NOT NULL DEFAULT 'n8n'`): identifica el origen de la ejecución (`'n8n'`, `'web'`, etc.).
+- `detalle_json` (`JSON NOT NULL`): estructura JSON con el desglose por los cinco estados (`conteo_por_estado`), la lista de celdas con vacío (`celdas_vacias` con `celda_id`, `familia`, `nivel`, `estado`, `prioridad`, `motivo`, `tarea_correctiva`), las celdas cubiertas (`celdas_con_evidencia`), las advertencias de exclusión de `'Sugerido por PREVERIX'` y el campo obligatorio `frase_cierre`.
+- **Frase de cierre textual obligatoria:** tanto `resumen` (`VARCHAR(1000)`) como `detalle_json.frase_cierre` deben incluir de forma literal la declaración de no exhaustividad:
+  > `"Esta auditoría no declara exhaustividad. Las celdas sin evidencia no implican que los cargos no existan."`
+  El incumplimiento o ausencia de esta frase de cierre invalida el informe conforme a R-08 y R-10.
+
+### 2. Herramientas MCP de solo lectura (`ver_vacios`, `ver_expediente`)
+
+El servidor MCP Python (`mcp/servidor.py`) mantiene el acceso exclusivo mediante `'preverix_mcp_ro'@'localhost'` (únicamente sentencias `SELECT`) y amplía las herramientas del Día 4 (`buscar_cargos`, `ver_afirmaciones`) con dos herramientas adicionales para el Agente Estratega:
+
+1. **`ver_vacios(expediente_id: int = 1, incluir_ultimo_informe: bool = True) -> dict`**
+   - **Propósito:** Exponer el mapa de cobertura y brechas de investigación de la matriz del expediente sin permitir modificaciones en base de datos.
+   - **Lecturas SQL (`SELECT`):** Consulta `celda_matriz` filtrada por `expediente_id`, cruza el conteo de afirmaciones activas (`es_historica = 0`) por categoría/estado excluyendo `'Sugerido por PREVERIX'`, y opcionalmente lee el registro más reciente de `informe_auditoria` (`ORDER BY fecha_ejecucion DESC, id DESC LIMIT 1`).
+   - **Salida estructurada:** Devuelve el resumen por los 5 estados de celda (`No iniciada`, `En progreso`, `Con evidencia`, `Bloqueada`, `No aplicable`), la lista de vacíos con sus consultas sugeridas (`consulta_es`, `consulta_en`), el último `informe_auditoria` (si existe) y la frase de cierre textual no exhaustiva.
+
+2. **`ver_expediente(expediente_id: int = 1) -> dict`**
+   - **Propósito:** Proveer al Agente Estratega el contexto completo del expediente único para orientar pasos hacia R00 y R01.
+   - **Lecturas SQL (`SELECT`):** Consulta `expediente` por `id`, los hitos registrados en `accion` (`Registro`, `Categoría`, `Interlocutor`, `Presentación`, `Evaluación`, `Solicitud de cotización`), los pasos vigentes del plan en `accion_r01` y métricas de respaldo (`fuente`, `afirmacion` activas separando evidencia pública de `'Sugerido por PREVERIX'`).
+   - **Salida estructurada:** Ficha del expediente (`cliente`, `pais`, `oferta`, `objetivo`, `sector`, `relacion_actual`, `areas_interes`, `ruta`, `estado_avance`, `profundidad`, `modo`, `idiomas_busqueda`), hitos en `accion`, pasos en `accion_r01` y advertencias de separación entre evidencia pública, contexto del usuario y datos simulados (`DEMO-`).
+
+### 3. Validación determinista del Plan R01 (`accion_r01`)
+
+Toda propuesta generada por el Agente Estratega (IA / n8n) antes de persistirse en la tabla `accion_r01` debe superar una **compuerta determinista en PHP** equivalente en rigor a las reglas `VR-1..VR-8` del Día 4:
+
+1. **Validación estructural y de dominio:**
+   - `expediente_id` debe corresponder a un registro existente en `expediente`.
+   - `paso` debe ser un entero positivo (`>= 1`).
+   - `hito` (`VARCHAR(80)`), `accion` (`TEXT`), `cargo_o_canal` (`VARCHAR(200)`) y `confianza` (`VARCHAR(80)`) deben ser cadenas no vacías dentro de sus límites de longitud.
+   - `pertinencia` debe pertenecer estrictamente al conjunto `{'alta', 'media', 'baja'}` y mantenerse separada de `confianza` sin colapsarlas en un puntaje único (R-12.3).
+   - `estado` debe pertenecer a `{'pendiente', 'en_curso', 'completada'}` (valor inicial `'pendiente'`).
+2. **Trazabilidad obligatoria de evidencia (INV-1, R-04.4, R-12.1):**
+   - `afirmaciones_citadas` debe ser un arreglo JSON válido (`JSON_VALID`) que contenga códigos o identificadores existentes en `afirmacion` con `es_historica = 0` y `fuente_id` válido.
+   - Se bloquea o marca como paso de verificación (`es_verificacion = 1`) toda recomendación que intente sustentarse únicamente en afirmaciones con `estado_evidencia = 'Sugerido por PREVERIX'` sin respaldo documental público verificable.
+3. **Propagación de simulación y prevención de contacto no autorizado (INV-8, R-15.2):**
+   - Si cualquiera de las afirmaciones citadas, cargos, personas o fuentes asociadas posee prefijo `DEMO-` o indicador `es_simulado = 1` / `es_simulada = 1`, la validación fuerza `simulado = 1` en `accion_r01`.
+   - Se rechazan deterministamente acciones que propongan contacto directo no solicitado (envío automático de correos, llamadas a teléfonos personales o mensajería a personas no publicadas oficialmente) o que incluyan datos personales prohibidos (INV-8).
+4. **Distinción de pasos de verificación (`es_verificacion`):**
+   - Cuando la evidencia citada presente `estado_vigencia = 'vigencia pendiente'`, estado `'Pendiente o en conflicto'` o cobertura parcial en la matriz, la compuerta exige que la acción sea de investigación/verificación documental y registra `es_verificacion = 1`.
+
+### 4. Contrato de los endpoints `app/api/auditoria.php` y `app/api/informe.php`
+
+Ambos endpoints responden en formato `application/json; charset=utf-8` sobre la base `preverix_pmv` y mantienen compatibilidad estricta con las rutas web existentes en `app/index.php`:
+
+#### A. `app/api/auditoria.php`
+- **`GET /app/api/auditoria.php`:**
+  - **Parámetros opcionales:** `expediente_id` (int, por defecto `1`), `historial` (`0|1`, para incluir últimas ejecuciones de `informe_auditoria`).
+  - **Respuesta `200 OK`:** Devuelve el estado actual de las 9 celdas de `celda_matriz` agrupado por los 5 estados permitidos (`No iniciada`, `En progreso`, `Con evidencia`, `Bloqueada`, `No aplicable`), el conteo de afirmaciones activas por celda excluyendo `'Sugerido por PREVERIX'`, el último registro de `informe_auditoria` y la frase de cierre textual obligatoria.
+- **`POST /app/api/auditoria.php`:**
+  - **Entrada JSON:** `{ "expediente_id": 1, "total_vacios": <int>=0, "resumen": "<string>", "detalle_json": <object>, "origen": "n8n"|"web" }`.
+  - **Validaciones deterministas:** Verifica `total_vacios >= 0`, `resumen` no vacío (<= 1000 caracteres) que contenga la frase de cierre textual de no exhaustividad, `detalle_json` como objeto JSON válido con desglose coherente de los 5 estados y `origen` válido (`VARCHAR(50)`).
+  - **Persistencia:** Inserta una nueva fila en `informe_auditoria` sin sobrescribir ejecuciones anteriores ni alterar tablas de Día 3/Día 4.
+  - **Respuestas:** `201 Created` con `{ "ok": true, "id": <int>, "fecha_ejecucion": "<datetime>", "total_vacios": <int>, "origen": "<string>" }`; `400 Bad Request` si falla la validación; `405 Method Not Allowed` para otros verbos HTTP; `500 Internal Server Error` ante error inesperado.
+
+#### B. `app/api/informe.php`
+- **`GET /app/api/informe.php`:**
+  - **Parámetros opcionales:** `expediente_id` (int, por defecto `1`).
+  - **Propósito:** Entregar el informe consolidado de prospección para consumo de la interfaz web, exportación a PDF, n8n o verificación automatizada.
+  - **Respuesta `200 OK`:** Objeto JSON con:
+    - `expediente`: datos de `expediente` (incluidas las tres decisiones `profundidad`, `modo`, `idiomas_busqueda` y `ruta` / `estado_avance`).
+    - `matriz_auditoria`: resumen de `celda_matriz` por los 5 estados y el último `informe_auditoria` registrado (incluyendo `total_vacios`, `resumen`, `detalle_json` y frase de cierre textual).
+    - `directorio_evidencia`: entidades separadas (`organizacion`, `cargo` con `titulo_original` literal separado de `idioma_titulo` y `traduccion`, `persona` con marca explícita `es_simulada` / `DEMO-`, `vinculo`) y sus afirmaciones activas con `estado_evidencia`, `estado_vigencia`, `fecha_dato` y `fecha_consulta` independientes.
+    - `hitos_accion`: filas de `accion` del expediente.
+    - `plan_r01`: pasos validados de `accion_r01` ordenados por `paso ASC` exponiendo `pertinencia` y `confianza` por separado, `afirmaciones_citadas`, `es_verificacion`, `simulado` y `estado`.
+    - `advertencias`: avisos obligatorios de resultado parcial, no exhaustividad y separación entre evidencia pública, contexto del usuario y registros `DEMO-`.
+  - **Respuestas de error:** `400 Bad Request` si `expediente_id` es inválido, `404 Not Found` si no existe el expediente, `405 Method Not Allowed` si el método HTTP no es `GET`, y `500 Internal Server Error` ante fallos de servidor.
+
 

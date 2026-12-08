@@ -1,8 +1,10 @@
 <?php
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/motor_ia.php';
+require __DIR__ . '/includes/auditor.php';
+require __DIR__ . '/includes/plan_r01.php';
 $page = (string)($_GET['page'] ?? 'expediente');
-$allowedPages = ['expediente','directorio','detalle','afirmacion','extraer'];
+$allowedPages = ['expediente','directorio','detalle','afirmacion','extraer','mapa','plan_r01','reporte_r01'];
 if (!in_array($page, $allowedPages, true)) { $page = 'expediente'; }
 $entityColumns = ['organizacion'=>'organizacion_id','cargo'=>'cargo_id','persona'=>'persona_id','vinculo'=>'vinculo_id'];
 $notice = (string)($_SESSION['notice'] ?? '');
@@ -140,6 +142,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['notice'] = 'Extracción y verificación (VR-1 a VR-8) completadas.';
             redirect_page('extraer');
         }
+        if (($_POST['action'] ?? '') === 'validate_plan_r01') {
+            $jsonCrudo = (string)($_POST['json_plan'] ?? '');
+            $validador = new ValidadorPlanR01();
+            $resultado = $validador->validarJsonPlan($pdo, $jsonCrudo);
+            $_SESSION['plan_r01_draft'] = [
+                'json_raw' => $jsonCrudo,
+                'resultado' => $resultado,
+            ];
+            if ($resultado['valido']) {
+                $_SESSION['notice'] = 'Plan R01 validado correctamente. Revisa la previsualización y confirma para guardar.';
+            }
+            redirect_page('plan_r01');
+        }
+        if (($_POST['action'] ?? '') === 'save_plan_r01') {
+            $jsonCrudo = (string)($_POST['json_plan_validado'] ?? '');
+            if ($jsonCrudo === '' && isset($_SESSION['plan_r01_draft']['json_raw'])) {
+                $jsonCrudo = (string)$_SESSION['plan_r01_draft']['json_raw'];
+            }
+            $validador = new ValidadorPlanR01();
+            $resultado = $validador->validarJsonPlan($pdo, $jsonCrudo);
+            if (!$resultado['valido']) {
+                $_SESSION['plan_r01_draft'] = [
+                    'json_raw' => $jsonCrudo,
+                    'resultado' => $resultado,
+                ];
+                throw new RuntimeException('El Plan R01 no superó la validación determinista. Revisa los errores antes de guardar.');
+            }
+            $expId = (int)($pdo->query('SELECT id FROM expediente ORDER BY id LIMIT 1')->fetchColumn() ?: 1);
+            $guardados = $validador->guardarPlanAceptado($pdo, $resultado, $expId);
+            unset($_SESSION['plan_r01_draft']);
+            $_SESSION['notice'] = "Plan R01 aceptado y guardado ({$guardados} acciones en estado pendiente).";
+            redirect_page('plan_r01');
+        }
     } catch (Throwable $ex) {
         if ($pdo->inTransaction()) { $pdo->rollBack(); }
         $error = $ex instanceof PDOException ? 'La base rechazó la operación por una restricción de integridad. Verifica los datos y la fuente.' : $ex->getMessage();
@@ -171,6 +206,9 @@ if ($page === 'afirmacion') {
 <a class="nav-link <?= $page==='detalle'?'active':'' ?>" href="index.php?page=detalle&entity=cargo&id=1"><span>03</span> Detalle y evidencia</a>
 <a class="nav-link <?= $page==='afirmacion'?'active':'' ?>" href="index.php?page=afirmacion"><span>04</span> Registrar / corregir</a>
 <a class="nav-link <?= $page==='extraer'?'active':'' ?>" href="index.php?page=extraer"><span>05</span> Extraer afirmaciones</a>
+<a class="nav-link <?= $page==='mapa'?'active':'' ?>" href="index.php?page=mapa"><span>06</span> Mapa y auditoría</a>
+<a class="nav-link <?= $page==='plan_r01'?'active':'' ?>" href="index.php?page=plan_r01"><span>07</span> Plan R01 (Importar)</a>
+<a class="nav-link <?= $page==='reporte_r01'?'active':'' ?>" href="index.php?page=reporte_r01"><span>08</span> Reporte R01 (PDF)</a>
 <div class="sidebar-note"><strong>Regla de evidencia</strong><p>Toda afirmación requiere una fuente. Las correcciones conservan las versiones previas.</p></div>
 </aside>
 <main class="content">
@@ -354,6 +392,535 @@ entity.addEventListener('change',filterTargets);target.addEventListener('change'
 <div class="panel empty">No hubo propuestas descartadas en esta ejecución.</div>
 <?php endif; ?>
 <?php endif; ?>
+<?php elseif ($page === 'mapa'):
+    $simularCubierto = ((string)($_GET['simular_cubierto'] ?? '0')) === '1';
+    $expedienteId = !empty($expediente['id']) ? (int)$expediente['id'] : 1;
+    $auditor = new AuditorVaciosPreverix();
+    $auditoria = $auditor->auditarMatriz($pdo, $expedienteId, $simularCubierto);
+    $stateClasses = [
+        AuditorVaciosPreverix::ESTADO_NO_APLICA => 'state-no-aplica',
+        AuditorVaciosPreverix::ESTADO_SIN_EVIDENCIA => 'state-sin-evidencia',
+        AuditorVaciosPreverix::ESTADO_SOLO_SUGERIDA => 'state-solo-sugerida',
+        AuditorVaciosPreverix::ESTADO_EVIDENCIA_PARCIAL => 'state-evidencia-parcial',
+        AuditorVaciosPreverix::ESTADO_CON_EVIDENCIA_CLIENTE => 'state-con-evidencia',
+    ];
+?>
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">P6 · AUDITOR DETERMINISTA</p>
+    <h1>Mapa Familia × Nivel y auditoría de vacíos</h1>
+    <p class="lead">Clasificación determinista de cobertura por celda sin uso de IA. Las ausencias reflejan únicamente las fuentes registradas.</p>
+  </div>
+  <span class="pill <?= $auditoria['total_vacios'] === 0 ? 'state-con-evidencia' : 'suggested' ?>">
+    <?= (int)$auditoria['total_vacios'] ?> <?= (int)$auditoria['total_vacios'] === 1 ? 'vacío' : 'vacíos' ?> detectados
+  </span>
+</section>
+
+<div class="panel audit-banner <?= $simularCubierto ? 'success' : '' ?>" role="status">
+  <div>
+    <span class="eyebrow"><?= $simularCubierto ? 'PRUEBA A2 ACTIVA (SIMULACIÓN EN VIVO)' : 'MENSAJE DE CIERRE DEL AUDITOR' ?></span>
+    <p><?= e((string)$auditoria['mensaje_cierre']) ?></p>
+  </div>
+  <div class="audit-actions">
+    <a class="button primary" href="index.php?page=mapa&simular_cubierto=1">Simular todas las celdas con evidencia (Prueba A2)</a>
+    <a class="button secondary" href="index.php?page=mapa">Volver a auditoría real</a>
+  </div>
+</div>
+
+<div class="summary-pills">
+  <?php foreach ($auditoria['conteo_por_estado'] as $estadoNombre => $cantidad): ?>
+    <span class="pill <?= e($stateClasses[$estadoNombre] ?? 'neutral') ?>"><?= e((string)$estadoNombre) ?>: <?= (int)$cantidad ?></span>
+  <?php endforeach; ?>
+</div>
+
+<div class="table-wrap matrix-wrap">
+  <table class="matrix-table">
+    <thead>
+      <tr>
+        <th>Familia funcional</th>
+        <?php foreach ($auditoria['niveles'] as $nivelNombre): ?>
+          <th><?= e((string)$nivelNombre) ?></th>
+        <?php endforeach; ?>
+      </tr>
+    </thead>
+    <tbody>
+      <?php foreach ($auditoria['familias'] as $familiaNombre): ?>
+        <tr>
+          <th class="matrix-row-head"><?= e((string)$familiaNombre) ?></th>
+          <?php foreach ($auditoria['niveles'] as $nivelNombre):
+              $celda = $auditoria['matriz'][$familiaNombre][$nivelNombre];
+              $estadoCelda = (string)$celda['estado'];
+              $claseEstado = $stateClasses[$estadoCelda] ?? 'state-sin-evidencia';
+              $urlDirectorioCelda = 'index.php?page=directorio&tipo=cargo&familia=' . rawurlencode((string)$familiaNombre) . '&nivel=' . rawurlencode((string)$nivelNombre);
+          ?>
+            <td>
+              <div class="matrix-cell <?= e($claseEstado) ?>">
+                <div class="cell-top">
+                  <span class="pill <?= e($claseEstado) ?>"><?= e($estadoCelda) ?></span>
+                  <span class="cell-metrics"><?= (int)$celda['total_cargos'] ?> cargos · <?= (int)$celda['total_afirmaciones_vigentes'] ?> afirm.</span>
+                </div>
+                <?php if (!empty($celda['cargos'])): ?>
+                  <div class="cell-cargos">
+                    <?php foreach ($celda['cargos'] as $cargoCelda): ?>
+                      <a class="cargo-link" href="index.php?page=detalle&entity=cargo&id=<?= (int)$cargoCelda['id'] ?>">
+                        <span><?= e((string)$cargoCelda['titulo_original']) ?> (<?= (int)$cargoCelda['afirmaciones_vigentes'] ?>)</span>
+                        <?php if (!empty($cargoCelda['es_simulado'])): ?>
+                          <span class="pill suggested">Simulado</span>
+                        <?php else: ?>
+                          <span class="pill neutral">Oficial</span>
+                        <?php endif; ?>
+                      </a>
+                    <?php endforeach; ?>
+                  </div>
+                <?php else: ?>
+                  <small>Sin cargos registrados en esta celda.</small>
+                <?php endif; ?>
+                <div class="cell-footer">
+                  <span>Prioridad: <?= e((string)$celda['prioridad']) ?></span>
+                  <a class="text-link" href="<?= e($urlDirectorioCelda) ?>">Ver evidencia →</a>
+                </div>
+              </div>
+            </td>
+          <?php endforeach; ?>
+        </tr>
+      <?php endforeach; ?>
+    </tbody>
+  </table>
+</div>
+
+<div class="section-title">
+  <div>
+    <p class="eyebrow">AUDITORÍA DETERMINISTA</p>
+    <h2>Vacíos detectados (<?= count($auditoria['vacios']) ?>)</h2>
+  </div>
+</div>
+
+<?php if (!empty($auditoria['vacios'])): ?>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Celda</th>
+          <th>Estado</th>
+          <th>Motivo</th>
+          <th>Tarea correctiva (con consultas D0)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($auditoria['vacios'] as $vacio):
+            $claseVacio = $stateClasses[(string)$vacio['estado']] ?? 'state-sin-evidencia';
+            $urlVacioDir = 'index.php?page=directorio&tipo=cargo&familia=' . rawurlencode((string)$vacio['familia']) . '&nivel=' . rawurlencode((string)$vacio['nivel']);
+        ?>
+          <tr>
+            <td>
+              <div class="record-title"><a class="text-link" href="<?= e($urlVacioDir) ?>"><?= e((string)$vacio['celda']) ?></a></div>
+              <small>Prioridad: <?= e((string)$vacio['prioridad']) ?></small>
+            </td>
+            <td><span class="pill <?= e($claseVacio) ?>"><?= e((string)$vacio['estado']) ?></span></td>
+            <td><?= e((string)$vacio['motivo']) ?></td>
+            <td>
+              <?= e((string)$vacio['tarea_correctiva']) ?>
+              <small>ES: <?= e((string)$vacio['consulta_es']) ?></small>
+              <small>EN: <?= e((string)$vacio['consulta_en']) ?></small>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+<?php else: ?>
+  <div class="panel empty">No hay vacíos pendientes en esta ejecución; recuerda que esto no prueba que no existan otros cargos fuera de las fuentes registradas.</div>
+<?php endif; ?>
+<?php elseif ($page === 'plan_r01'):
+    $expedienteId = !empty($expediente['id']) ? (int)$expediente['id'] : 1;
+    $draft = $_SESSION['plan_r01_draft'] ?? null;
+    $jsonDraft = is_array($draft) ? (string)($draft['json_raw'] ?? '') : '';
+    $valResultado = (is_array($draft) && is_array($draft['resultado'] ?? null)) ? $draft['resultado'] : null;
+
+    $accionesGuardadas = [];
+    $errorAcciones = '';
+    try {
+        $stAcc = $pdo->prepare('SELECT * FROM accion_r01 WHERE expediente_id = ? ORDER BY paso ASC, id DESC');
+        $stAcc->execute([$expedienteId]);
+        $accionesGuardadas = $stAcc->fetchAll();
+    } catch (PDOException $e) {
+        $errorAcciones = 'La tabla accion_r01 aún no está disponible; ejecuta database/migration_dia5.sql.';
+    }
+
+    $informesAuditoria = [];
+    $errorInformes = '';
+    try {
+        $informesAuditoria = $pdo->query('SELECT id, fecha_ejecucion, total_vacios, resumen, origen FROM informe_auditoria ORDER BY fecha_ejecucion DESC, id DESC LIMIT 20')->fetchAll();
+    } catch (PDOException $e) {
+        $errorInformes = 'La tabla informe_auditoria aún no está disponible; ejecuta database/migration_dia5.sql.';
+    }
+?>
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">P7 · PLAN R01 Y AUDITORÍAS N8N</p>
+    <h1>Importar y validar Plan R01</h1>
+    <p class="lead">Pega el bloque JSON generado por el Agente Estratega (Ruta B). Toda cita, ortogonalidad y simulación se verifica de forma determinista antes de guardar.</p>
+  </div>
+  <span class="pill neutral">Validador determinista</span>
+</section>
+
+<?php if ($valResultado !== null && !$valResultado['valido']): ?>
+  <div class="alert error" role="alert">
+    <strong>Plan R01 rechazado por validación determinista (no se permite guardar):</strong>
+    <ul>
+      <?php foreach ($valResultado['errores'] as $errItem): ?>
+        <li><?= e((string)$errItem) ?></li>
+      <?php endforeach; ?>
+    </ul>
+  </div>
+<?php endif; ?>
+
+<form class="panel form-grid" method="post">
+  <?= csrf_field() ?>
+  <input type="hidden" name="action" value="validate_plan_r01">
+  <label class="span-2">JSON del Plan R01 (Agente Estratega · VS Code Ruta B) <span class="required">*</span>
+    <textarea name="json_plan" rows="12" required placeholder='{"plan_r01": [...], "vacios_que_limitan_el_plan": [...], "advertencia": "El plan no garantiza una solicitud de cotización."}'><?= e($jsonDraft) ?></textarea>
+    <small>Exige 5 a 8 pasos secuenciales, los 6 hitos de R01, citas reales en afirmacion/cargo, ortogonalidad pertinencia/confianza y advertencia exacta.</small>
+  </label>
+  <div class="form-actions span-2">
+    <small>Nada se guarda automáticamente: primero valida y luego confirma explícitamente.</small>
+    <button class="button primary" type="submit">Validar Plan R01</button>
+  </div>
+</form>
+
+<?php if ($valResultado !== null && $valResultado['valido'] && is_array($valResultado['plan'])):
+    $planPreview = $valResultado['plan'];
+?>
+  <div class="section-title">
+    <div>
+      <p class="eyebrow">PREVISUALIZACIÓN VALIDADA</p>
+      <h2>Pasos listos para confirmar (<?= count($planPreview['plan_r01']) ?>)</h2>
+    </div>
+  </div>
+  <div class="report-warning-banner">
+    <strong>Advertencia obligatoria del Plan R01</strong>
+    <p><?= e((string)$planPreview['advertencia']) ?></p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Paso</th>
+          <th>Hito</th>
+          <th>Acción</th>
+          <th>Cargo / Canal</th>
+          <th>Pertinencia</th>
+          <th>Confianza</th>
+          <th>Citas verificadas</th>
+          <th>Verificación</th>
+          <th>Simulado</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($planPreview['plan_r01'] as $p): ?>
+          <tr>
+            <td><strong>#<?= (int)$p['paso'] ?></strong></td>
+            <td><?= e((string)$p['hito']) ?></td>
+            <td><?= e((string)$p['accion']) ?></td>
+            <td><?= e((string)$p['cargo_o_canal']) ?></td>
+            <td><span class="pill neutral"><?= e((string)$p['pertinencia']) ?></span></td>
+            <td><?= e((string)$p['confianza']) ?></td>
+            <td>
+              <?php foreach ($p['citas_verificadas'] as $cv): ?>
+                <div><strong><?= e((string)$cv['codigo']) ?></strong> <small>(<?= e((string)$cv['estado_evidencia']) ?>)</small></div>
+              <?php endforeach; ?>
+            </td>
+            <td><?= $p['es_verificacion'] ? '<span class="pill suggested">Sí (verificación)</span>' : 'No' ?></td>
+            <td><?= $p['simulado'] ? '<span class="pill suggested">Simulado</span>' : '<span class="pill neutral">Oficial</span>' ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+  <?php if (!empty($planPreview['vacios_que_limitan_el_plan'])): ?>
+    <div class="panel" style="padding:16px 20px;margin-top:14px;">
+      <strong>Vacíos que limitan el plan</strong>
+      <ul>
+        <?php foreach ($planPreview['vacios_que_limitan_el_plan'] as $vl): ?>
+          <li><?= e(is_string($vl) ? $vl : (string)json_encode($vl, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?></li>
+        <?php endforeach; ?>
+      </ul>
+    </div>
+  <?php endif; ?>
+  <form method="post" style="margin-top:14px;display:flex;justify-content:flex-end;">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="save_plan_r01">
+    <input type="hidden" name="json_plan_validado" value="<?= e($jsonDraft) ?>">
+    <button class="button primary" type="submit">Aceptar y guardar plan R01</button>
+  </form>
+<?php endif; ?>
+
+<div class="section-title">
+  <div>
+    <p class="eyebrow">PERSISTENCIA EN ACCION_R01</p>
+    <h2>Acciones R01 guardadas (<?= count($accionesGuardadas) ?>)</h2>
+  </div>
+</div>
+<?php if ($errorAcciones): ?>
+  <div class="alert error"><?= e($errorAcciones) ?></div>
+<?php elseif ($accionesGuardadas): ?>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Paso</th>
+          <th>Hito</th>
+          <th>Acción</th>
+          <th>Cargo / Canal</th>
+          <th>Pertinencia</th>
+          <th>Confianza</th>
+          <th>Citas</th>
+          <th>Flags</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($accionesGuardadas as $ar):
+            $citasList = json_decode((string)$ar['afirmaciones_citadas'], true);
+            $citasTexto = is_array($citasList) ? implode(', ', array_map('strval', $citasList)) : (string)$ar['afirmaciones_citadas'];
+        ?>
+          <tr>
+            <td><strong>#<?= (int)$ar['paso'] ?></strong></td>
+            <td><?= e((string)$ar['hito']) ?></td>
+            <td><?= e((string)$ar['accion']) ?></td>
+            <td><?= e((string)$ar['cargo_o_canal']) ?></td>
+            <td><span class="pill neutral"><?= e((string)$ar['pertinencia']) ?></span></td>
+            <td><?= e((string)$ar['confianza']) ?></td>
+            <td><?= e($citasTexto) ?></td>
+            <td>
+              <?= !empty($ar['es_verificacion']) ? '<span class="pill suggested">Verificación</span> ' : '' ?>
+              <?= !empty($ar['simulado']) ? '<span class="pill suggested">Simulado</span>' : '<span class="pill neutral">Oficial</span>' ?>
+            </td>
+            <td><span class="pill neutral"><?= e((string)$ar['estado']) ?></span></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+<?php else: ?>
+  <div class="panel empty">Todavía no hay acciones R01 guardadas en la base de datos.</div>
+<?php endif; ?>
+
+<div class="section-title">
+  <div>
+    <p class="eyebrow">N8N · HISTORIAL</p>
+    <h2>Informes de auditoría recibidos desde n8n (<?= count($informesAuditoria) ?>)</h2>
+  </div>
+</div>
+<?php if ($errorInformes): ?>
+  <div class="alert error"><?= e($errorInformes) ?></div>
+<?php elseif ($informesAuditoria): ?>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Fecha de ejecución</th>
+          <th>Origen</th>
+          <th>Total vacíos</th>
+          <th>Resumen (texto plano)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($informesAuditoria as $inf): ?>
+          <tr>
+            <td>#<?= (int)$inf['id'] ?></td>
+            <td><?= e((string)$inf['fecha_ejecucion']) ?></td>
+            <td><span class="pill neutral"><?= e((string)$inf['origen']) ?></span></td>
+            <td><strong><?= (int)$inf['total_vacios'] ?></strong></td>
+            <td><?= e((string)$inf['resumen']) ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+<?php else: ?>
+  <div class="panel empty">Aún no se han recibido informes desde n8n en informe_auditoria.</div>
+<?php endif; ?>
+
+<?php elseif ($page === 'reporte_r01'):
+    $expedienteId = !empty($expediente['id']) ? (int)$expediente['id'] : 1;
+    $auditor = new AuditorVaciosPreverix();
+    $auditoria = $auditor->auditarMatriz($pdo, $expedienteId, false);
+    $stateClasses = [
+        AuditorVaciosPreverix::ESTADO_NO_APLICA => 'state-no-aplica',
+        AuditorVaciosPreverix::ESTADO_SIN_EVIDENCIA => 'state-sin-evidencia',
+        AuditorVaciosPreverix::ESTADO_SOLO_SUGERIDA => 'state-solo-sugerida',
+        AuditorVaciosPreverix::ESTADO_EVIDENCIA_PARCIAL => 'state-evidencia-parcial',
+        AuditorVaciosPreverix::ESTADO_CON_EVIDENCIA_CLIENTE => 'state-con-evidencia',
+    ];
+    $planAceptado = [];
+    $errorPlanReporte = '';
+    try {
+        $stRep = $pdo->prepare('SELECT * FROM accion_r01 WHERE expediente_id = ? ORDER BY paso ASC, id ASC');
+        $stRep->execute([$expedienteId]);
+        $planAceptado = $stRep->fetchAll();
+    } catch (PDOException $e) {
+        $errorPlanReporte = 'La tabla accion_r01 aún no está disponible; ejecuta database/migration_dia5.sql.';
+    }
+?>
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">P8 · REPORTE EJECUTIVO IMPRIMIBLE</p>
+    <h1>Reporte R01 · <?= e((string)($expediente['cliente'] ?? 'Minera Las Bambas')) ?></h1>
+    <p class="lead">Vista consolidada de una sola página optimizada para exportación PDF.</p>
+  </div>
+  <button class="button primary no-print" type="button" onclick="window.print()">Imprimir / Guardar como PDF</button>
+</section>
+
+<div class="report-warning-banner" role="note">
+  <strong>Advertencia obligatoria y regla de cierre</strong>
+  <p><?= e(ValidadorPlanR01::ADVERTENCIA_OBLIGATORIA) ?></p>
+  <p><?= e((string)$auditoria['mensaje_cierre']) ?></p>
+</div>
+
+<section class="report-section">
+  <div class="section-title"><div><p class="eyebrow">1 · EXPEDIENTE</p><h2>Ficha del expediente</h2></div></div>
+  <div class="panel report-grid">
+    <div><strong>Cliente</strong><?= e((string)($expediente['cliente'] ?? '—')) ?></div>
+    <div><strong>País · Sector</strong><?= e((string)($expediente['pais'] ?? '—')) ?> · <?= e((string)($expediente['sector'] ?? '—')) ?></div>
+    <div><strong>Oferta</strong><?= e((string)($expediente['oferta'] ?? '—')) ?></div>
+    <div><strong>Relación actual</strong><?= e((string)($expediente['relacion_actual'] ?? '—')) ?></div>
+    <div><strong>Ruta · Estado de avance</strong><?= e((string)($expediente['ruta'] ?? 'R00')) ?> · <?= e((string)($expediente['estado_avance'] ?? '—')) ?></div>
+    <div><strong>Configuración D0</strong><?= e((string)($expediente['profundidad'] ?? 'Estándar')) ?> · <?= e((string)($expediente['modo'] ?? 'Desde cero')) ?> · <?= e((string)($expediente['idiomas_busqueda'] ?? 'Español e inglés')) ?></div>
+    <div class="span-2"><strong>Objetivo</strong><?= e((string)($expediente['objetivo'] ?? '—')) ?></div>
+    <div class="span-2"><strong>Áreas de interés</strong><?= e((string)($expediente['areas_interes'] ?? '—')) ?></div>
+  </div>
+</section>
+
+<section class="report-section">
+  <div class="section-title"><div><p class="eyebrow">2 · COBERTURA</p><h2>Mapa 3 × 3 de cobertura (Familia × Nivel)</h2></div></div>
+  <div class="table-wrap matrix-wrap">
+    <table class="matrix-table">
+      <thead>
+        <tr>
+          <th>Familia funcional</th>
+          <?php foreach ($auditoria['niveles'] as $nivelNombre): ?>
+            <th><?= e((string)$nivelNombre) ?></th>
+          <?php endforeach; ?>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($auditoria['familias'] as $familiaNombre): ?>
+          <tr>
+            <th class="matrix-row-head"><?= e((string)$familiaNombre) ?></th>
+            <?php foreach ($auditoria['niveles'] as $nivelNombre):
+                $celda = $auditoria['matriz'][$familiaNombre][$nivelNombre];
+                $claseEstado = $stateClasses[(string)$celda['estado']] ?? 'state-sin-evidencia';
+            ?>
+              <td>
+                <div class="matrix-cell <?= e($claseEstado) ?>">
+                  <div class="cell-top">
+                    <span class="pill <?= e($claseEstado) ?>"><?= e((string)$celda['estado']) ?></span>
+                    <span class="cell-metrics"><?= (int)$celda['total_cargos'] ?> cargos · <?= (int)$celda['total_afirmaciones_vigentes'] ?> afirm.</span>
+                  </div>
+                  <?php if (!empty($celda['cargos'])): ?>
+                    <div class="cell-cargos">
+                      <?php foreach ($celda['cargos'] as $cargoCelda): ?>
+                        <div>
+                          <?= e((string)$cargoCelda['titulo_original']) ?>
+                          <?= !empty($cargoCelda['es_simulado']) ? '<span class="pill suggested">Simulado</span>' : '<span class="pill neutral">Oficial</span>' ?>
+                        </div>
+                      <?php endforeach; ?>
+                    </div>
+                  <?php else: ?>
+                    <small>Sin cargos registrados.</small>
+                  <?php endif; ?>
+                </div>
+              </td>
+            <?php endforeach; ?>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="report-section">
+  <div class="section-title"><div><p class="eyebrow">3 · AUDITORÍA</p><h2>Vacíos detectados (<?= count($auditoria['vacios']) ?>)</h2></div></div>
+  <?php if (!empty($auditoria['vacios'])): ?>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Celda</th><th>Estado</th><th>Motivo</th><th>Tarea correctiva (con consultas D0)</th></tr>
+        </thead>
+        <tbody>
+          <?php foreach ($auditoria['vacios'] as $vacio):
+              $claseVacio = $stateClasses[(string)$vacio['estado']] ?? 'state-sin-evidencia';
+          ?>
+            <tr>
+              <td><strong><?= e((string)$vacio['celda']) ?></strong><small>Prioridad: <?= e((string)$vacio['prioridad']) ?></small></td>
+              <td><span class="pill <?= e($claseVacio) ?>"><?= e((string)$vacio['estado']) ?></span></td>
+              <td><?= e((string)$vacio['motivo']) ?></td>
+              <td><?= e((string)$vacio['tarea_correctiva']) ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php else: ?>
+    <div class="panel empty"><?= e(AuditorVaciosPreverix::MENSAJE_CIERRE_SIN_VACIOS) ?></div>
+  <?php endif; ?>
+</section>
+
+<section class="report-section">
+  <div class="section-title"><div><p class="eyebrow">4 · ESTRATEGIA R01</p><h2>Plan R01 aceptado (<?= count($planAceptado) ?>)</h2></div></div>
+  <?php if ($errorPlanReporte): ?>
+    <div class="alert error"><?= e($errorPlanReporte) ?></div>
+  <?php elseif ($planAceptado): ?>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Paso</th>
+            <th>Hito</th>
+            <th>Acción</th>
+            <th>Cargo / Canal</th>
+            <th>Pertinencia</th>
+            <th>Confianza</th>
+            <th>Citas</th>
+            <th>Tipo / Marca</th>
+            <th>Estado</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($planAceptado as $ar):
+              $citasList = json_decode((string)$ar['afirmaciones_citadas'], true);
+              $citasTexto = is_array($citasList) ? implode(', ', array_map('strval', $citasList)) : (string)$ar['afirmaciones_citadas'];
+          ?>
+            <tr>
+              <td><strong>#<?= (int)$ar['paso'] ?></strong></td>
+              <td><?= e((string)$ar['hito']) ?></td>
+              <td><?= e((string)$ar['accion']) ?></td>
+              <td><?= e((string)$ar['cargo_o_canal']) ?></td>
+              <td><span class="pill neutral"><?= e((string)$ar['pertinencia']) ?></span></td>
+              <td><?= e((string)$ar['confianza']) ?></td>
+              <td><?= e($citasTexto) ?></td>
+              <td>
+                <?= !empty($ar['es_verificacion']) ? '<span class="pill suggested">Verificación</span> ' : '' ?>
+                <?= !empty($ar['simulado']) ? '<span class="pill suggested">Simulado</span>' : '<span class="pill neutral">Oficial</span>' ?>
+              </td>
+              <td><span class="pill neutral"><?= e((string)$ar['estado']) ?></span></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php else: ?>
+    <div class="panel empty">Aún no hay un Plan R01 guardado. Impórtalo y acéptalo desde la vista 07 Plan R01 (Importar).</div>
+  <?php endif; ?>
+</section>
+
+<div class="report-warning-banner" role="note">
+  <strong>Cierre del informe</strong>
+  <p><?= e(ValidadorPlanR01::ADVERTENCIA_OBLIGATORIA) ?></p>
+  <p><?= e((string)$auditoria['mensaje_cierre']) ?></p>
+</div>
 <?php endif; ?>
 <footer class="footer">PREVERIX · PMV académico · Las afirmaciones de demostración están identificadas como simuladas.</footer>
 </main></div></body></html>

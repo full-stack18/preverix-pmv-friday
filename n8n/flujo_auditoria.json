@@ -1,0 +1,211 @@
+{
+  "name": "PREVERIX Día 5 · Auditoría de Vacíos",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b1a00001-0001-4000-8000-000000000001",
+      "name": "When clicking 'Test workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/auditoria.php",
+        "options": {}
+      },
+      "id": "b1a00001-0002-4000-8000-000000000002",
+      "name": "Consultar Auditoría",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-hay-vacios",
+              "leftValue": "={{ $json.total_vacios > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a00001-0003-4000-8000-000000000003",
+      "name": "¿Hay vacíos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "set-sin-vacios",
+              "name": "estado_auditoria",
+              "value": "sin vacíos detectados",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1a00001-0003-4000-8000-00000000003b",
+      "name": "Sin vacíos detectados",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        940,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: \"Redacta un resumen ejecutivo de exactamente 5 líneas basado únicamente en este JSON de vacíos. No inventes datos ni nombres. Máximo 900 caracteres.\\n\\n\" + JSON.stringify($json.vacios) }] }], generationConfig: { temperature: 0.1 } }) }}",
+        "options": {}
+      },
+      "id": "b1a00001-0004-4000-8000-000000000004",
+      "name": "Resumir Vacíos con Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/informe.php",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "resumen",
+              "value": "={{ $json.candidates[0].content.parts[0].text.slice(0, 950) }}"
+            },
+            {
+              "name": "total_vacios",
+              "value": "={{ $('Consultar Auditoría').item.json.total_vacios }}"
+            },
+            {
+              "name": "detalle",
+              "value": "={{ $('Consultar Auditoría').item.json.vacios }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1a00001-0005-4000-8000-000000000005",
+      "name": "Guardar Informe en PREVERIX",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        200
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking 'Test workflow'": {
+      "main": [
+        [
+          {
+            "node": "Consultar Auditoría",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar Auditoría": {
+      "main": [
+        [
+          {
+            "node": "¿Hay vacíos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay vacíos?": {
+      "main": [
+        [
+          {
+            "node": "Resumir Vacíos con Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sin vacíos detectados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumir Vacíos con Gemini": {
+      "main": [
+        [
+          {
+            "node": "Guardar Informe en PREVERIX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "f5a00001-0005-4000-8000-000000000005",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
