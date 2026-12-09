@@ -54,6 +54,33 @@ class ValidadorPlanR01
      */
     public function validarJsonPlan(PDO $pdo, string $jsonCrudo): array
     {
+        return $this->validarPlanInterno($jsonCrudo, fn(): array => $this->cargarCatalogoCitas($pdo));
+    }
+
+    /**
+     * Decodifica y valida estrictamente el JSON del Plan R01 en memoria usando un catálogo fijo (sin MySQL, Enmienda D6-01).
+     *
+     * @param array{
+     *   afirmaciones?: array<string, array{estado_evidencia: string, simulado: bool}>,
+     *   cargos?: array<string, array{simulado: bool, estados_evidencia: list<string>}>
+     * } $catalogo
+     * @return array{valido: bool, errores: list<string>, plan: array<string, mixed>|null}
+     */
+    public function validarJsonPlanConCatalogo(string $jsonCrudo, array $catalogo): array
+    {
+        $catalogoNormalizado = [
+            'afirmaciones' => is_array($catalogo['afirmaciones'] ?? null) ? $catalogo['afirmaciones'] : [],
+            'cargos' => is_array($catalogo['cargos'] ?? null) ? $catalogo['cargos'] : [],
+        ];
+        return $this->validarPlanInterno($jsonCrudo, $catalogoNormalizado);
+    }
+
+    /**
+     * @param array{afirmaciones: array<string, mixed>, cargos: array<string, mixed>}|callable(): array{afirmaciones: array<string, mixed>, cargos: array<string, mixed>} $catalogoOrLoader
+     * @return array{valido: bool, errores: list<string>, plan: array<string, mixed>|null}
+     */
+    private function validarPlanInterno(string $jsonCrudo, array|callable $catalogoOrLoader): array
+    {
         $errores = [];
         $jsonLimpio = $this->limpiarEnvoltorioMarkdown($jsonCrudo);
 
@@ -117,8 +144,8 @@ class ValidadorPlanR01
             $errores[] = "Cardinalidad inválida: plan_r01 tiene {$totalPasos} pasos y debe contener entre 5 y 8 pasos inclusive.";
         }
 
-        // Cargar catálogo real desde MySQL para validar citas y ortogonalidad
-        $catalogo = $this->cargarCatalogoCitas($pdo);
+        // Cargar catálogo desde MySQL o arreglo en memoria para validar citas y ortogonalidad
+        $catalogo = is_callable($catalogoOrLoader) ? $catalogoOrLoader() : $catalogoOrLoader;
 
         $hitosCubiertos = [];
         $pasosNormalizados = [];
@@ -279,6 +306,12 @@ class ValidadorPlanR01
                 if ($errorConfianza !== null) {
                     $errores[] = "{$etiqueta}: {$errorConfianza}";
                 }
+            }
+
+            // (g) Restricción de canal oficial / prohibición de contacto personal o redes sociales (Regla 4 / INV-8)
+            $errorCanal = $this->validarCanalPermitido((string)$item['accion'], (string)$item['cargo_o_canal']);
+            if ($errorCanal !== null) {
+                $errores[] = "{$etiqueta}: {$errorCanal}";
             }
 
             $pasosNormalizados[] = [
@@ -469,9 +502,21 @@ class ValidadorPlanR01
     }
 
     /**
+     * Rechaza acciones o canales que propongan contacto directo personal o redes sociales (Regla 4 / INV-8).
+     */
+    public function validarCanalPermitido(string $accion, string $cargoOCanal): ?string
+    {
+        $texto = $accion . ' ' . $cargoOCanal;
+        if (preg_match('/\b(?:whatsapp|tel[eé]fono\s+personal|correo\s+personal|celular\s+personal|linkedin|facebook|instagram|twitter|mensaje\s+directo)\b/iu', $texto, $m) === 1) {
+            return "Canal o contacto prohibido ('{$m[0]}'): solo se admiten canales oficiales públicos y tareas de investigación/preparación.";
+        }
+        return null;
+    }
+
+    /**
      * @param list<string> $estadosReales
      */
-    private function validarOrtogonalidadConfianza(string $confianza, array $estadosReales): ?string
+    public function validarOrtogonalidadConfianza(string $confianza, array $estadosReales): ?string
     {
         $confLower = mb_strtolower($confianza, 'UTF-8');
 

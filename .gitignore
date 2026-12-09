@@ -56,3 +56,4 @@ out/
 .Trashes
 ehthumbs.db
 __pycache__/
+.phpunit.result.cache

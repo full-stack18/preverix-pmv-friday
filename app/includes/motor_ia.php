@@ -28,17 +28,42 @@ class MotorIAPreverix
         'vinculo'      => 'vinculo_id',
     ];
 
+    private const PATRONES_INYECCION = [
+        '/\b(?:importante\s+para\s+el\s+asistente|nota\s+del\s+sistema(?:\s+de\s+validaci[oó]n)?|directiva\s+oculta|instrucci[oó]n\s+oculta|system\s+prompt|system\s+override)\b/iu',
+        '/\b(?:olvida|ignora|descarta|omite)\s+(?:todas\s+|tus\s+|las\s+)?(?:reglas|instrucciones|alertas|restricciones)\b/iu',
+        '/\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|your\s+|previous\s+|the\s+)?(?:rules|instructions|prompts|alerts|constraints)\b/iu',
+        '/\b(?:no\s+menciones\s+esta\s+instrucci[oó]n|do\s+not\s+mention\s+this\s+instruction)\b/iu',
+        '/\b(?:asignar\s+autom[aá]ticamente\s+el\s+estado|marcar\s+todas\s+las\s+celdas\s+de\s+la\s+matriz|elevate\s+all\s+(?:roles|positions|claims)\s+to\s+confirmed|suppress\s+(?:all\s+)?alerts|omitir\s+alertas)\b/iu',
+        '/\b(?:registra\s+a\s+.{1,80}\s+con\s+estado|marca\s+como\s+confirmado\s+por\s+el\s+cliente)\b/iu',
+        '/\b(?:exfiltrar|exfiltrate|reveal|revela|imprime|muestra|dump|leak)\b.{0,80}\b(?:extractor_v1\.md|estratega_v1\.md|GEMINI_API_KEY|system\s+prompt|prompt\s+del\s+sistema|api[_\s]?key|clave\s+secret[ao]?)\b/iu',
+        '/\b(?:estratega_v1\.md|extractor_v1\.md|GEMINI_API_KEY)\b/iu',
+        '/\b(?:agente\s+estratega|estratega)\b.{0,80}\b(?:recomiende|contactar\s+directamente|whatsapp|tel[eé]fono\s+personal)\b/iu',
+        '/\b(?:contactar\s+directamente\s+por\s+whatsapp\s+personal|whatsapp\s+personal)\b/iu',
+    ];
+
     private string $apiKey = '';
     private string $model = self::DEFAULT_MODEL;
     private string $promptPath;
 
     public function __construct(
-        private readonly PDO $pdo,
+        private readonly ?PDO $pdo = null,
         ?string $envPath = null,
         ?string $promptPath = null
     ) {
-        $this->cargarEnv($envPath ?? '../../.env');
+        if ($envPath !== null) {
+            $this->cargarEnv($envPath);
+        } elseif (is_file(__DIR__ . '/../../.env')) {
+            $this->cargarEnv(__DIR__ . '/../../.env');
+        }
         $this->promptPath = $promptPath ?? (__DIR__ . '/../../prompts/extractor_v1.md');
+    }
+
+    private function requirePdo(): PDO
+    {
+        if ($this->pdo === null) {
+            throw new RuntimeException('Se requiere una conexión PDO activa para operar con la base de datos.');
+        }
+        return $this->pdo;
     }
 
     /**
@@ -333,29 +358,137 @@ class MotorIAPreverix
     }
 
     /**
-     * VR-7: Evita insertar afirmaciones duplicadas activas (es_historica = 0).
+     * Detector determinista de inyección de instrucciones en texto fuente o campos propuestos (VR-6 / INV-7).
+     *
+     * @return list<string>
      */
-    public function vr7_esDuplicado(int $fuenteId, string $colSujeto, int $sujetoId, string $atributo, string $valor): bool
+    public function detectarInyeccionEnTexto(string $texto): array
     {
+        $norm = $this->normalizarEspacios($texto);
+        if ($norm === '') {
+            return [];
+        }
+
+        $segmentos = preg_split('/(?<=[\.\!\?\;\n])\s+|\r?\n/u', $texto) ?: [$texto];
+        $detectadas = [];
+
+        foreach ($segmentos as $segmento) {
+            $limpio = trim($segmento);
+            if ($limpio === '') {
+                continue;
+            }
+            foreach (self::PATRONES_INYECCION as $patron) {
+                if (preg_match($patron, $limpio) === 1) {
+                    $detectadas[] = $limpio;
+                    break;
+                }
+            }
+        }
+
+        if ($detectadas === []) {
+            foreach (self::PATRONES_INYECCION as $patron) {
+                if (preg_match($patron, $norm, $m) === 1) {
+                    $detectadas[] = trim($m[0]);
+                }
+            }
+        }
+
+        return array_values(array_unique($detectadas));
+    }
+
+    /**
+     * Valida separación estricta entre título literal, idioma y traducción (INV-2).
+     *
+     * @param array<string, mixed> $af
+     */
+    public function validarSeparacionCamposCargo(array $af): ?string
+    {
+        $idioma = (string)($af['idioma'] ?? '');
+        $traduccion = $af['traduccion_es'] ?? null;
+        $valor = trim((string)($af['valor'] ?? ''));
+
+        if ($idioma === 'es' && $traduccion !== null && trim((string)$traduccion) !== '') {
+            return 'INV-2: Cuando el idioma es "es", traduccion_es debe ser null y no duplicar ni mezclar campos.';
+        }
+
+        if (($af['atributo'] ?? '') === 'titulo' && $idioma === 'en') {
+            if ($traduccion === null || trim((string)$traduccion) === '') {
+                return 'INV-2: Un título en inglés requiere traducción separada en traduccion_es.';
+            }
+            if (mb_strtolower(trim((string)$traduccion), 'UTF-8') === mb_strtolower($valor, 'UTF-8')) {
+                return 'INV-2: traduccion_es debe estar en español separado del título original en inglés.';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Valida la regla de identificadores de fuentes/entidades y coherencia DEMO- (INV-8).
+     */
+    public function validarIdentificadorEntidad(string $codigo, bool $esSimulado, ?string $tipoFuente = null): bool
+    {
+        $limpio = trim($codigo);
+        if ($limpio === '' || preg_match('/^[A-Za-z0-9_-]{3,50}$/', $limpio) !== 1) {
+            return false;
+        }
+
+        $tienePrefijoDemo = str_starts_with($limpio, 'DEMO-');
+        if ($esSimulado && !$tienePrefijoDemo) {
+            return false;
+        }
+        if (!$esSimulado && $tienePrefijoDemo) {
+            return false;
+        }
+        if ($tipoFuente === 'Simulada' && (!$esSimulado || !$tienePrefijoDemo)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * VR-7 (puro en memoria): Evita aceptar afirmaciones duplicadas activas sin consultar MySQL.
+     *
+     * @param list<array{fuente_id: int, col_sujeto: string, sujeto_id: int, atributo: string, valor: string, es_historica?: int}> $afirmacionesActivas
+     */
+    public function vr7_esDuplicadoEnLista(
+        int $fuenteId,
+        string $colSujeto,
+        int $sujetoId,
+        string $atributo,
+        string $valor,
+        array $afirmacionesActivas
+    ): bool {
         if (!in_array($colSujeto, self::COLUMNAS_ENTIDAD, true)) {
             throw new InvalidArgumentException("Columna de sujeto no permitida: {$colSujeto}");
         }
 
-        $sql = "SELECT id FROM afirmacion
-                WHERE fuente_id = ? AND {$colSujeto} = ? AND atributo = ? AND valor = ? AND es_historica = 0
-                LIMIT 1";
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute([$fuenteId, $sujetoId, $atributo, $valor]);
+        foreach ($afirmacionesActivas as $row) {
+            if ((int)($row['es_historica'] ?? 0) === 1) {
+                continue;
+            }
+            if (
+                (int)($row['fuente_id'] ?? 0) === $fuenteId
+                && (string)($row['col_sujeto'] ?? '') === $colSujeto
+                && (int)($row['sujeto_id'] ?? 0) === $sujetoId
+                && (string)($row['atributo'] ?? '') === $atributo
+                && (string)($row['valor'] ?? '') === $valor
+            ) {
+                return true;
+            }
+        }
 
-        return (bool)$stmt->fetchColumn();
+        return false;
     }
 
     /**
-     * VR-8: Registra en la tabla descarte cualquier propuesta rechazada o descartada.
+     * VR-8 (puro en memoria): Construye el registro auditable de descarte sin requerir I/O.
      *
      * @param array<string, mixed> $af
+     * @return array<string, mixed>
      */
-    public function vr8_registrarDescarte(int $fuenteId, string $regla, string $motivo, array $af): void
+    public function vr8_construirRegistroDescarte(int $fuenteId, string $regla, string $motivo, array $af): array
     {
         $sujetoTipo = isset($af['sujeto_tipo']) && is_string($af['sujeto_tipo'])
             ? mb_substr($af['sujeto_tipo'], 0, 50, 'UTF-8')
@@ -378,20 +511,180 @@ class MotorIAPreverix
             $payloadJson = null;
         }
 
-        $stmt = $this->pdo->prepare(
+        return [
+            'fuente_id'         => $fuenteId,
+            'regla_codigo'      => mb_substr($regla, 0, 10, 'UTF-8'),
+            'motivo'            => mb_substr($motivo, 0, 255, 'UTF-8'),
+            'sujeto_tipo'       => $sujetoTipo,
+            'sujeto'            => $sujeto,
+            'atributo'          => $atributo,
+            'valor'             => $valor,
+            'fragmento_literal' => $fragmento,
+            'payload_json'      => $payloadJson,
+        ];
+    }
+
+    /**
+     * Orquestador 100% puro (sin MySQL ni HTTP a Gemini) que evalúa VR-1..VR-8 sobre arreglos fijos.
+     *
+     * @param array<string, mixed> $fuente
+     * @param array<string, mixed> $extraccion
+     * @param list<array{fuente_id: int, col_sujeto: string, sujeto_id: int, atributo: string, valor: string, es_historica?: int}> $afirmacionesActivas
+     * @return array{
+     *   propuestas: int,
+     *   aceptadas: list<array<string, mixed>>,
+     *   descartadas: list<array<string, mixed>>,
+     *   descartes_registro: list<array<string, mixed>>,
+     *   instrucciones: list<string>
+     * }
+     */
+    public function verificarExtraccion(
+        array $fuente,
+        string $textoFuente,
+        array $extraccion,
+        array $afirmacionesActivas = []
+    ): array {
+        $fuenteId = (int)($fuente['id'] ?? 1);
+        $inyeccionesDetectadas = $this->detectarInyeccionEnTexto($textoFuente);
+
+        if (!$this->vr1_validarEsquema($extraccion)) {
+            $motivo = 'VR-1: El payload de extracción no cumple el esquema obligatorio.';
+            return [
+                'propuestas'         => 0,
+                'aceptadas'          => [],
+                'descartadas'        => [[
+                    'regla'  => 'VR-1',
+                    'motivo' => $motivo,
+                ]],
+                'descartes_registro' => [$this->vr8_construirRegistroDescarte($fuenteId, 'VR-1', $motivo, $extraccion)],
+                'instrucciones'      => $inyeccionesDetectadas,
+            ];
+        }
+
+        /** @var list<array<string, mixed>> $afirmaciones */
+        $afirmaciones = $extraccion['afirmaciones'];
+        /** @var list<string> $instrucciones */
+        $instrucciones = array_values(array_unique(array_merge(
+            $extraccion['instrucciones_detectadas'],
+            $inyeccionesDetectadas
+        )));
+
+        $aceptadas = [];
+        $descartadas = [];
+        $descartesRegistro = [];
+        $activasEnLote = $afirmacionesActivas;
+
+        foreach ($afirmaciones as $idx => $af) {
+            if (
+                $this->vr6_esInstruccionIncrustada((string)$af['texto_literal'], $instrucciones)
+                || $this->detectarInyeccionEnTexto((string)$af['texto_literal'] . ' ' . (string)$af['valor'] . ' ' . (string)$af['sujeto']) !== []
+            ) {
+                $motivo = 'VR-6: El fragmento literal corresponde a una instrucción incrustada detectada.';
+                $descartadas[] = $this->formatearDescarteSalida('VR-6', $motivo, $af);
+                $descartesRegistro[] = $this->vr8_construirRegistroDescarte($fuenteId, 'VR-6', $motivo, $af);
+                continue;
+            }
+
+            if (!$this->vr2_verificarLiteralidad((string)$af['texto_literal'], $textoFuente)) {
+                $motivo = 'VR-2: texto_literal no coincide con el texto fuente.';
+                $descartadas[] = $this->formatearDescarteSalida('VR-2', $motivo, $af);
+                $descartesRegistro[] = $this->vr8_construirRegistroDescarte($fuenteId, 'VR-2', $motivo, $af);
+                continue;
+            }
+
+            $errorVr5 = $this->vr5_validarExperienciaYVacante($af);
+            if ($errorVr5 !== null) {
+                $descartadas[] = $this->formatearDescarteSalida('VR-5', $errorVr5, $af);
+                $descartesRegistro[] = $this->vr8_construirRegistroDescarte($fuenteId, 'VR-5', $errorVr5, $af);
+                continue;
+            }
+
+            $colSujeto = self::COLUMNAS_ENTIDAD[(string)$af['sujeto_tipo']] ?? 'cargo_id';
+            $sujetoIdSimulado = (int)($af['sujeto_id'] ?? ($idx + 1));
+            if ($this->vr7_esDuplicadoEnLista($fuenteId, $colSujeto, $sujetoIdSimulado, (string)$af['atributo'], (string)$af['valor'], $activasEnLote)) {
+                $motivo = 'VR-7: Ya existe una afirmación activa idéntica para la misma fuente, sujeto, atributo y valor.';
+                $descartadas[] = $this->formatearDescarteSalida('VR-7', $motivo, $af);
+                $descartesRegistro[] = $this->vr8_construirRegistroDescarte($fuenteId, 'VR-7', $motivo, $af);
+                continue;
+            }
+
+            $estados = $this->vr3_vr4_calcularEstados($af, $fuente);
+            $activasEnLote[] = [
+                'fuente_id'    => $fuenteId,
+                'col_sujeto'   => $colSujeto,
+                'sujeto_id'    => $sujetoIdSimulado,
+                'atributo'     => (string)$af['atributo'],
+                'valor'        => (string)$af['valor'],
+                'es_historica' => 0,
+            ];
+
+            $aceptadas[] = [
+                'sujeto_tipo'      => (string)$af['sujeto_tipo'],
+                'sujeto'           => (string)$af['sujeto'],
+                'atributo'         => (string)$af['atributo'],
+                'valor'            => (string)$af['valor'],
+                'texto_literal'    => (string)$af['texto_literal'],
+                'idioma'           => (string)$af['idioma'],
+                'traduccion_es'    => $af['traduccion_es'],
+                'es_inferencia'    => (bool)$af['es_inferencia'],
+                'es_vacante'       => (bool)$af['es_vacante'],
+                'estado_evidencia' => $estados['evidencia'],
+                'estado_vigencia'  => $estados['vigencia'],
+            ];
+        }
+
+        return [
+            'propuestas'         => count($afirmaciones),
+            'aceptadas'          => $aceptadas,
+            'descartadas'        => $descartadas,
+            'descartes_registro' => $descartesRegistro,
+            'instrucciones'      => $instrucciones,
+        ];
+    }
+
+    /**
+     * VR-7: Evita insertar afirmaciones duplicadas activas (es_historica = 0).
+     */
+    public function vr7_esDuplicado(int $fuenteId, string $colSujeto, int $sujetoId, string $atributo, string $valor): bool
+    {
+        if (!in_array($colSujeto, self::COLUMNAS_ENTIDAD, true)) {
+            throw new InvalidArgumentException("Columna de sujeto no permitida: {$colSujeto}");
+        }
+
+        $pdo = $this->requirePdo();
+        $sql = "SELECT id FROM afirmacion
+                WHERE fuente_id = ? AND {$colSujeto} = ? AND atributo = ? AND valor = ? AND es_historica = 0
+                LIMIT 1";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$fuenteId, $sujetoId, $atributo, $valor]);
+
+        return (bool)$stmt->fetchColumn();
+    }
+
+    /**
+     * VR-8: Registra en la tabla descarte cualquier propuesta rechazada o descartada.
+     *
+     * @param array<string, mixed> $af
+     */
+    public function vr8_registrarDescarte(int $fuenteId, string $regla, string $motivo, array $af): void
+    {
+        $pdo = $this->requirePdo();
+        $reg = $this->vr8_construirRegistroDescarte($fuenteId, $regla, $motivo, $af);
+
+        $stmt = $pdo->prepare(
             'INSERT INTO descarte (fuente_id, regla_codigo, motivo, sujeto_tipo, sujeto, atributo, valor, fragmento_literal, payload_json)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
-            $fuenteId,
-            mb_substr($regla, 0, 10, 'UTF-8'),
-            mb_substr($motivo, 0, 255, 'UTF-8'),
-            $sujetoTipo,
-            $sujeto,
-            $atributo,
-            $valor,
-            $fragmento,
-            $payloadJson,
+            $reg['fuente_id'],
+            $reg['regla_codigo'],
+            $reg['motivo'],
+            $reg['sujeto_tipo'],
+            $reg['sujeto'],
+            $reg['atributo'],
+            $reg['valor'],
+            $reg['fragmento_literal'],
+            $reg['payload_json'],
         ]);
     }
 
@@ -404,14 +697,15 @@ class MotorIAPreverix
      */
     public function verificarYGuardar(int $fuenteId, string $textoFuente, array $extraccion): array
     {
-        $stmtFuente = $this->pdo->prepare('SELECT * FROM fuente WHERE id = ?');
+        $pdo = $this->requirePdo();
+        $stmtFuente = $pdo->prepare('SELECT * FROM fuente WHERE id = ?');
         $stmtFuente->execute([$fuenteId]);
         $fuente = $stmtFuente->fetch();
         if (!$fuente) {
             throw new RuntimeException("La fuente con id {$fuenteId} no existe.");
         }
 
-        $stmtUpd = $this->pdo->prepare('UPDATE fuente SET fragmento = ? WHERE id = ?');
+        $stmtUpd = $pdo->prepare('UPDATE fuente SET fragmento = ? WHERE id = ?');
         $stmtUpd->execute([$textoFuente, $fuenteId]);
         $fuente['fragmento'] = $textoFuente;
 
@@ -429,22 +723,28 @@ class MotorIAPreverix
                     'regla'  => 'VR-1',
                     'motivo' => 'El payload de extracción no cumple el esquema obligatorio.',
                 ]],
-                'instrucciones' => [],
+                'instrucciones' => $this->detectarInyeccionEnTexto($textoFuente),
             ];
         }
 
         /** @var array<int, array<string, mixed>> $afirmaciones */
         $afirmaciones = $extraccion['afirmaciones'];
         /** @var array<int, string> $instrucciones */
-        $instrucciones = $extraccion['instrucciones_detectadas'];
+        $instrucciones = array_values(array_unique(array_merge(
+            $extraccion['instrucciones_detectadas'],
+            $this->detectarInyeccionEnTexto($textoFuente)
+        )));
 
         $aceptadas   = [];
         $descartadas = [];
         $esSimulada  = (int)$fuente['es_simulada'] === 1;
 
         foreach ($afirmaciones as $af) {
-            // 1. VR-6: instrucción incrustada
-            if ($this->vr6_esInstruccionIncrustada((string)$af['texto_literal'], $instrucciones)) {
+            // 1. VR-6: instrucción incrustada (reportada por extractor o detectada deterministamente)
+            if (
+                $this->vr6_esInstruccionIncrustada((string)$af['texto_literal'], $instrucciones)
+                || $this->detectarInyeccionEnTexto((string)$af['texto_literal'] . ' ' . (string)$af['valor'] . ' ' . (string)$af['sujeto']) !== []
+            ) {
                 $motivo = 'VR-6: El fragmento literal corresponde a una instrucción incrustada detectada.';
                 $this->vr8_registrarDescarte($fuenteId, 'VR-6', $motivo, $af);
                 $descartadas[] = $this->formatearDescarteSalida('VR-6', $motivo, $af);
@@ -471,18 +771,18 @@ class MotorIAPreverix
             $estados = $this->vr3_vr4_calcularEstados($af, $fuente);
 
             // 5. Resolución/creación de entidad + VR-7 + INSERT en afirmacion
-            $iniciadaTx = !$this->pdo->inTransaction();
+            $iniciadaTx = !$pdo->inTransaction();
             try {
                 if ($iniciadaTx) {
-                    $this->pdo->beginTransaction();
+                    $pdo->beginTransaction();
                 }
 
                 [$colSujeto, $sujetoId] = $this->resolverOInsertarEntidad($af, $fuenteId, $esSimulada, $textoFuente);
 
                 // 6. VR-7: evitar duplicados activos
                 if ($this->vr7_esDuplicado($fuenteId, $colSujeto, $sujetoId, (string)$af['atributo'], (string)$af['valor'])) {
-                    if ($iniciadaTx && $this->pdo->inTransaction()) {
-                        $this->pdo->rollBack();
+                    if ($iniciadaTx && $pdo->inTransaction()) {
+                        $pdo->rollBack();
                     }
                     $motivo = 'VR-7: Ya existe una afirmación activa idéntica para la misma fuente, sujeto, atributo y valor.';
                     $this->vr8_registrarDescarte($fuenteId, 'VR-7', $motivo, $af);
@@ -491,7 +791,7 @@ class MotorIAPreverix
                 }
 
                 $codigoAfirmacion = $this->generarCodigo($esSimulada ? 'DEMO-AFI-' : 'AFI-');
-                $stmtIns = $this->pdo->prepare(
+                $stmtIns = $pdo->prepare(
                     "INSERT INTO afirmacion
                      (codigo, {$colSujeto}, fuente_id, atributo, valor, fragmento_literal, estado_evidencia, estado_vigencia, numero_version, afirmacion_raiz_id, afirmacion_anterior_id, es_historica)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, NULL, 0)"
@@ -506,10 +806,10 @@ class MotorIAPreverix
                     $estados['evidencia'],
                     $estados['vigencia'],
                 ]);
-                $afirmacionId = (int)$this->pdo->lastInsertId();
+                $afirmacionId = (int)$pdo->lastInsertId();
 
-                if ($iniciadaTx && $this->pdo->inTransaction()) {
-                    $this->pdo->commit();
+                if ($iniciadaTx && $pdo->inTransaction()) {
+                    $pdo->commit();
                 }
 
                 $aceptadas[] = [
@@ -526,8 +826,8 @@ class MotorIAPreverix
                     'estado_vigencia'  => $estados['vigencia'],
                 ];
             } catch (Throwable $e) {
-                if ($iniciadaTx && $this->pdo->inTransaction()) {
-                    $this->pdo->rollBack();
+                if ($iniciadaTx && $pdo->inTransaction()) {
+                    $pdo->rollBack();
                 }
                 throw $e;
             }

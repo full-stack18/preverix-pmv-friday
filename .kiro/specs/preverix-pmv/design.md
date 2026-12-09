@@ -1055,4 +1055,27 @@ Ambos endpoints responden en formato `application/json; charset=utf-8` sobre la 
     - `advertencias`: avisos obligatorios de resultado parcial, no exhaustividad y separación entre evidencia pública, contexto del usuario y registros `DEMO-`.
   - **Respuestas de error:** `400 Bad Request` si `expediente_id` es inválido, `404 Not Found` si no existe el expediente, `405 Method Not Allowed` si el método HTTP no es `GET`, y `500 Internal Server Error` ante fallos de servidor.
 
+## Enmienda D6-01: Desacoplamiento determinista sin I/O, verificación unitaria y endurecimiento de seguridad
+
+Para habilitar la verificación unitaria determinista en memoria (PHPUnit 11 sin requerir conexión activa a MySQL ni llamadas HTTP hacia la API de Gemini) y corregir brechas detectadas durante la auditoría de seguridad del Día 6 (`S1`–`S6`), se refactorizan las reglas de negocio en métodos puros e invocables manteniendo retrocompatibilidad total con las rutas web de `app/index.php` y los endpoints `app/api/*.php`:
+
+1. **`app/includes/motor_ia.php` (`MotorIAPreverix`):**
+   - El parámetro `PDO` del constructor pasa a ser opcional (`?PDO $pdo = null`), permitiendo instanciar `new MotorIAPreverix()` en entornos sin base de datos y validando mediante `requirePdo()` únicamente en los métodos de persistencia/consulta (`vr7_esDuplicado`, `vr8_registrarDescarte`, `verificarYGuardar`).
+   - Se incorporan métodos puros sin I/O para las 8 reglas `VR-1..VR-8` y sus invariantes asociados: `detectarInyeccionEnTexto(string $texto)` (detección determinista bilingüe de directivas incrustadas e intentos de exfiltración o contacto prohibido), `validarSeparacionCamposCargo(array $af)` (INV-2), `validarIdentificadorEntidad(string $codigo, bool $esSimulado, ?string $tipoFuente = null)` (INV-8 / prefijo `DEMO-`), `vr7_esDuplicadoEnLista(...)` (idempotencia en memoria), `vr8_construirRegistroDescarte(...)` (construcción auditable de descartes) y el orquestador puro `verificarExtraccion(array $fuente, string $textoFuente, array $extraccion, array $afirmacionesActivas = [])`.
+   - `verificarYGuardar` integra `detectarInyeccionEnTexto` junto a `vr6_esInstruccionIncrustada` para bloquear inyecciones aun si el extractor LLM omite reportarlas en `instrucciones_detectadas`.
+
+2. **`app/includes/auditor.php` (`AuditorVaciosPreverix`):**
+   - Se extrae la lógica pura de clasificación 3×3 en `auditarDesdeDatos(array $celdasBd, array $cargosRows, array $afirmacionesRows, int $expedienteId = 1, bool $simularTodoCubierto = false)`, manteniendo `auditarMatriz(PDO $pdo, ...)` como adaptador fino de lectura SQL hacia `auditarDesdeDatos`.
+   - Se exponen públicamente `esCeldaNoAplicable(?array $dbCelda)` y `clasificarEstadoCelda(array $afirmaciones)`.
+   - Se incorpora la constante `FRASE_CIERRE_NO_EXHAUSTIVIDAD` con el texto literal definido en la Enmienda D5-01 (`"Esta auditoría no declara exhaustividad. Las celdas sin evidencia no implican que los cargos no existan."`), incluida en `frase_cierre` y en `mensaje_cierre` cuando la matriz alcanza 0 vacíos.
+
+3. **`app/includes/plan_r01.php` (`ValidadorPlanR01`):**
+   - Se extrae la compuerta pura `validarJsonPlanConCatalogo(string $jsonCrudo, array $catalogo)` para validar sintaxis, cardinalidad, los 6 hitos de R01, citas, ortogonalidad `pertinencia`/`confianza` (`validarOrtogonalidadConfianza` pública), propagación de `simulado` y advertencia obligatoria sin conexión MySQL.
+   - Se añade `validarCanalPermitido(string $accion, string $cargoOCanal)` para rechazar deterministamente acciones que propongan contacto directo personal (`WhatsApp`, teléfonos/correos personales) o redes sociales prohibidas (Regla 4 / INV-8).
+
+4. **`app/includes/validadores_app.php` (`ValidadoresAppPreverix`), `app/index.php`, `app/includes/bootstrap.php` y `app/api/*.php`:**
+   - Se extraen en `ValidadoresAppPreverix` las reglas puras de filtrado del directorio (`filtrarDirectorio`), validación del registro de fuentes (`validarFuenteRegistro`), validación de afirmaciones P4 (`validarDatosAfirmacion`) y validación/sanitización de payloads de auditoría (`validarPayloadInforme`).
+   - En `bootstrap.php`, `index.php` y `api/*.php` se desactiva la exposición de errores (`display_errors = 0`), se añade `safe_url()` para bloquear esquemas `javascript:`/`data:` en enlaces (`S2`), se protegen las lecturas PDO de renderizado con `try/catch` y se eliminan rutas internas de archivos (`app/config.php`, `database/migration_dia5.sql`) de las respuestas HTTP de error (`S6`).
+
+
 

@@ -1,5 +1,6 @@
 <?php
 require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/includes/validadores_app.php';
 require __DIR__ . '/includes/motor_ia.php';
 require __DIR__ . '/includes/auditor.php';
 require __DIR__ . '/includes/plan_r01.php';
@@ -45,25 +46,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_page('expediente');
         }
         if (($_POST['action'] ?? '') === 'save_claim') {
-            $entity = (string)($_POST['entity'] ?? '');
-            if (!isset($entityColumns[$entity])) { throw new RuntimeException('Selecciona una entidad válida.'); }
-            $sourceId = filter_input(INPUT_POST, 'fuente_id', FILTER_VALIDATE_INT);
-            $attribute = trim((string)($_POST['atributo'] ?? ''));
-            $value = trim((string)($_POST['valor'] ?? ''));
-            $excerpt = trim((string)($_POST['fragmento_literal'] ?? ''));
-            $evidence = (string)($_POST['estado_evidencia'] ?? '');
-            $currency = (string)($_POST['estado_vigencia'] ?? '');
-            $validEvidence = ['Confirmado por el cliente','Declarado por el profesional','Corroborado por fuentes independientes','Reportado por tercero','Sugerido por PREVERIX','Pendiente o en conflicto','Validado por el usuario'];
-            $validCurrency = ['vigente con evidencia','vigencia pendiente','histórico'];
-            if (!$sourceId || $attribute === '' || $value === '' || $excerpt === '') { throw new RuntimeException('No se guarda sin fuente, atributo, valor y fragmento de respaldo.'); }
-            if (!in_array($evidence, $validEvidence, true) || !in_array($currency, $validCurrency, true)) { throw new RuntimeException('Selecciona estados permitidos.'); }
+            $claimData = ValidadoresAppPreverix::validarDatosAfirmacion($_POST, $entityColumns);
+            $entity = $claimData['entity'];
+            $sourceId = $claimData['fuente_id'];
+            $targetId = $claimData['target_id'];
+            $attribute = $claimData['atributo'];
+            $value = $claimData['valor'];
+            $excerpt = $claimData['fragmento_literal'];
+            $evidence = $claimData['estado_evidencia'];
+            $currency = $claimData['estado_vigencia'];
             $source = $pdo->prepare('SELECT id,es_simulada FROM fuente WHERE id=?');
             $source->execute([$sourceId]);
             $sourceRow = $source->fetch();
             if (!$sourceRow) { throw new RuntimeException('La fuente seleccionada ya no existe.'); }
             $column = $entityColumns[$entity];
-            $targetId = filter_input(INPUT_POST, 'target_id', FILTER_VALIDATE_INT);
-            if (!$targetId) { throw new RuntimeException('Selecciona el registro al que corresponde la afirmación.'); }
             $target = $pdo->prepare("SELECT * FROM {$entity} WHERE id=?");
             $target->execute([$targetId]);
             $targetRow = $target->fetch();
@@ -100,31 +96,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_page('detalle', ['entity'=>$entity,'id'=>$targetId]);
         }
         if (($_POST['action'] ?? '') === 'register_source') {
-            $codigo = trim((string)($_POST['codigo'] ?? ''));
-            $titulo = trim((string)($_POST['titulo'] ?? ''));
-            $tipo = (string)($_POST['tipo'] ?? '');
-            $fechaDatoRaw = trim((string)($_POST['fecha_dato'] ?? ''));
-            $tiposPermitidos = ['Oficial del cliente', 'Declaración del profesional', 'Tercero'];
-            if ($codigo === '' || $titulo === '') {
-                throw new RuntimeException('Completa los campos obligatorios: código y título de la fuente.');
-            }
-            if (!in_array($tipo, $tiposPermitidos, true)) {
-                throw new RuntimeException('Selecciona un tipo de fuente permitido.');
-            }
-            $fechaDato = null;
-            if ($fechaDatoRaw !== '') {
-                $dt = DateTimeImmutable::createFromFormat('Y-m-d', $fechaDatoRaw);
-                if (!$dt || $dt->format('Y-m-d') !== $fechaDatoRaw) {
-                    throw new RuntimeException('La fecha del dato debe tener formato AAAA-MM-DD.');
-                }
-                $fechaDato = $fechaDatoRaw;
-            }
-            $esSimulada = str_starts_with($codigo, 'DEMO-') ? 1 : 0;
+            $fuenteData = ValidadoresAppPreverix::validarFuenteRegistro($_POST);
             $stmt = $pdo->prepare(
                 "INSERT INTO fuente (codigo, titulo, url, tipo, fecha_consulta, fecha_dato, fragmento, es_simulada)
                  VALUES (?, ?, 'https://preverix.local/simulacion', ?, CURDATE(), ?, 'Pendiente de extracción', ?)"
             );
-            $stmt->execute([$codigo, $titulo, $tipo, $fechaDato, $esSimulada]);
+            $stmt->execute([
+                $fuenteData['codigo'],
+                $fuenteData['titulo'],
+                $fuenteData['tipo'],
+                $fuenteData['fecha_dato'],
+                $fuenteData['es_simulada'],
+            ]);
             $_SESSION['notice'] = 'Fuente registrada correctamente.';
             redirect_page('extraer');
         }
@@ -177,22 +160,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (Throwable $ex) {
         if ($pdo->inTransaction()) { $pdo->rollBack(); }
-        $error = $ex instanceof PDOException ? 'La base rechazó la operación por una restricción de integridad. Verifica los datos y la fuente.' : $ex->getMessage();
+        error_log('PREVERIX POST error: ' . $ex->getMessage());
+        $error = $ex instanceof PDOException
+            ? 'La base rechazó la operación por una restricción de integridad o disponibilidad. Verifica los datos y la fuente.'
+            : $ex->getMessage();
     }
 }
 
-$states = ['Confirmado por el cliente','Declarado por el profesional','Corroborado por fuentes independientes','Reportado por tercero','Sugerido por PREVERIX','Pendiente o en conflicto','Validado por el usuario'];
-$currencies = ['vigente con evidencia','vigencia pendiente','histórico'];
-$expediente = $pdo->query('SELECT * FROM expediente ORDER BY id LIMIT 1')->fetch() ?: [];
-$sources = $pdo->query('SELECT id,codigo,titulo,tipo,es_simulada FROM fuente ORDER BY es_simulada, id')->fetchAll();
+$states = ValidadoresAppPreverix::ESTADOS_EVIDENCIA;
+$currencies = ValidadoresAppPreverix::ESTADOS_VIGENCIA;
+$expediente = [];
+$sources = [];
 $targets = [];
-if ($page === 'afirmacion') {
-    $targets = [
-        'organizacion'=>$pdo->query('SELECT id, nombre_comercial AS etiqueta FROM organizacion ORDER BY id')->fetchAll(),
-        'cargo'=>$pdo->query('SELECT id, CONCAT(codigo, " · ", titulo_original) AS etiqueta FROM cargo ORDER BY id')->fetchAll(),
-        'persona'=>$pdo->query('SELECT id, CONCAT(codigo, " · ", nombre_completo) AS etiqueta FROM persona ORDER BY id')->fetchAll(),
-        'vinculo'=>$pdo->query('SELECT id, CONCAT(codigo, " · ", IF(cargo_id IS NULL,"sin cargo","con cargo")) AS etiqueta FROM vinculo ORDER BY id')->fetchAll(),
-    ];
+try {
+    $expediente = $pdo->query('SELECT * FROM expediente ORDER BY id LIMIT 1')->fetch() ?: [];
+    $sources = $pdo->query('SELECT id,codigo,titulo,tipo,es_simulada FROM fuente ORDER BY es_simulada, id')->fetchAll();
+    if ($page === 'afirmacion') {
+        $targets = [
+            'organizacion'=>$pdo->query('SELECT id, nombre_comercial AS etiqueta FROM organizacion ORDER BY id')->fetchAll(),
+            'cargo'=>$pdo->query('SELECT id, CONCAT(codigo, " · ", titulo_original) AS etiqueta FROM cargo ORDER BY id')->fetchAll(),
+            'persona'=>$pdo->query('SELECT id, CONCAT(codigo, " · ", nombre_completo) AS etiqueta FROM persona ORDER BY id')->fetchAll(),
+            'vinculo'=>$pdo->query('SELECT id, CONCAT(codigo, " · ", IF(cargo_id IS NULL,"sin cargo","con cargo")) AS etiqueta FROM vinculo ORDER BY id')->fetchAll(),
+        ];
+    }
+} catch (Throwable $ex) {
+    error_log('PREVERIX lectura inicial error: ' . $ex->getMessage());
+    $error = 'No se pudo consultar la base de datos en este momento.';
 }
 ?><!doctype html>
 <html lang="es">
@@ -236,7 +229,7 @@ if ($page === 'afirmacion') {
     $personRows=$pdo->query("SELECT 'persona' AS tipo,p.id,p.codigo,p.nombre_completo AS nombre,COALESCE(c.familia,'') AS familia,COALESCE(c.nivel,'') AS nivel,'' AS idioma,NULL AS traduccion,p.es_simulada AS simulado,a.estado_evidencia,a.estado_vigencia,a.id AS afirmacion_id,a.atributo,a.valor,f.codigo AS fuente_codigo,f.titulo AS fuente_titulo,f.url AS fuente_url,f.es_simulada AS fuente_simulada,(SELECT c2.titulo_original FROM vinculo v2 LEFT JOIN cargo c2 ON c2.id=v2.cargo_id WHERE v2.persona_id=p.id ORDER BY v2.id LIMIT 1) AS personas FROM persona p LEFT JOIN afirmacion a ON a.persona_id=p.id AND a.id=(SELECT MAX(a2.id) FROM afirmacion a2 WHERE a2.persona_id=p.id AND a2.es_historica=0) LEFT JOIN fuente f ON f.id=a.fuente_id LEFT JOIN vinculo v ON v.persona_id=p.id LEFT JOIN cargo c ON c.id=v.cargo_id ORDER BY p.codigo")->fetchAll();
     $rows=array_merge($organizationRows,$cargoRows,$personRows);
     $f=['tipo'=>(string)($_GET['tipo']??''),'familia'=>(string)($_GET['familia']??''),'nivel'=>(string)($_GET['nivel']??''),'estado'=>(string)($_GET['estado']??''),'vigencia'=>(string)($_GET['vigencia']??'')];
-    $rows=array_values(array_filter($rows,fn($r)=> (!$f['tipo']||$r['tipo']===$f['tipo'])&&(!$f['familia']||$r['familia']===$f['familia'])&&(!$f['nivel']||$r['nivel']===$f['nivel'])&&(!$f['estado']||$r['estado_evidencia']===$f['estado'])&&(!$f['vigencia']||$r['estado_vigencia']===$f['vigencia'])));
+    $rows=ValidadoresAppPreverix::filtrarDirectorio($rows,$f);
 ?>
 <section class="page-heading"><div><p class="eyebrow">P2 · DIRECTORIO</p><h1>Directorio de entidades</h1><p class="lead">Los registros DEMO son escenarios ficticios. Una hipótesis no equivale a un hecho.</p></div><a class="button primary" href="index.php?page=afirmacion">＋ Nueva afirmación</a></section>
 <form class="filterbar" method="get"><input type="hidden" name="page" value="directorio">
@@ -247,7 +240,7 @@ if ($page === 'afirmacion') {
 <label>Vigencia<select name="vigencia"><option value="">Todas</option><?php foreach($currencies as $o):?><option <?= $f['vigencia']===$o?'selected':''?>><?=e($o)?></option><?php endforeach;?></select></label>
 <button class="button secondary" type="submit">Aplicar filtros</button></form>
 <div class="table-wrap"><table><thead><tr><th>Registro</th><th>Familia · nivel</th><th>Vínculo</th><th>Afirmación · fuente</th><th>Evidencia</th><th>Vigencia</th><th></th></tr></thead><tbody>
-<?php foreach($rows as $r): ?><tr><td><div class="record-title"><?=e($r['nombre'])?></div><small><?=e($r['tipo']==='organizacion'?'Organización':$r['codigo'])?> · <?= $r['simulado']?'Simulado':'Oficial' ?></small><?php if($r['tipo']==='cargo'&&$r['idioma']==='en'):?><small class="translation">Original: <?=e($r['nombre'])?> · Traducción: <?=e($r['traduccion'])?></small><?php endif;?></td><td><?=e($r['familia'] ?: '—')?><small><?=e($r['nivel'] ?: '—')?></small></td><td><?=e($r['tipo']==='organizacion'?'Organización':($r['tipo']==='cargo'?($r['personas']?:'Sin titular'):(($r['personas']??'')?:'Sin cargo')))?></td><td><?php if($r['afirmacion_id']):?><strong><?=e($r['atributo'])?>:</strong> <?=e($r['valor'])?><small><a href="<?=e($r['fuente_url'])?>" target="_blank" rel="noopener noreferrer"><?=e($r['fuente_titulo'])?> ↗</a></small><small><?=e($r['fuente_codigo'])?><?=((int)$r['fuente_simulada']===1?' · Simulada':' · Oficial')?></small><?php else:?>Sin afirmación registrada<?php endif;?></td><td><?= $r['estado_evidencia']?'<span class="pill '.(str_contains($r['estado_evidencia'],'Sugerido')?'suggested':'neutral').'">'.e($r['estado_evidencia']).'</span>':'Sin afirmación registrada' ?></td><td><?=e($r['estado_vigencia'] ?: '—')?></td><td><a class="text-link" href="index.php?page=detalle&entity=<?=e($r['tipo'])?>&id=<?=(int)$r['id']?>">Ver detalle →</a></td></tr><?php endforeach; ?>
+<?php foreach($rows as $r): ?><tr><td><div class="record-title"><?=e($r['nombre'])?></div><small><?=e($r['tipo']==='organizacion'?'Organización':$r['codigo'])?> · <?= $r['simulado']?'Simulado':'Oficial' ?></small><?php if($r['tipo']==='cargo'&&$r['idioma']==='en'):?><small class="translation">Original: <?=e($r['nombre'])?> · Traducción: <?=e($r['traduccion'])?></small><?php endif;?></td><td><?=e($r['familia'] ?: '—')?><small><?=e($r['nivel'] ?: '—')?></small></td><td><?=e($r['tipo']==='organizacion'?'Organización':($r['tipo']==='cargo'?($r['personas']?:'Sin titular'):(($r['personas']??'')?:'Sin cargo')))?></td><td><?php if($r['afirmacion_id']):?><strong><?=e($r['atributo'])?>:</strong> <?=e($r['valor'])?><small><a href="<?=safe_url($r['fuente_url'])?>" target="_blank" rel="noopener noreferrer"><?=e($r['fuente_titulo'])?> ↗</a></small><small><?=e($r['fuente_codigo'])?><?=((int)$r['fuente_simulada']===1?' · Simulada':' · Oficial')?></small><?php else:?>Sin afirmación registrada<?php endif;?></td><td><?= $r['estado_evidencia']?'<span class="pill '.(str_contains($r['estado_evidencia'],'Sugerido')?'suggested':'neutral').'">'.e($r['estado_evidencia']).'</span>':'Sin afirmación registrada' ?></td><td><?=e($r['estado_vigencia'] ?: '—')?></td><td><a class="text-link" href="index.php?page=detalle&entity=<?=e($r['tipo'])?>&id=<?=(int)$r['id']?>">Ver detalle →</a></td></tr><?php endforeach; ?>
 <?php if(!$rows):?><tr><td colspan="7" class="empty">Ningún registro coincide con esos filtros.</td></tr><?php endif;?>
 </tbody></table></div><p class="caption">Directorio de demostración: no se afirma que estas personas o cargos existan en Minera Las Bambas.</p>
 <?php elseif ($page === 'detalle'):
@@ -283,7 +276,7 @@ if ($page === 'afirmacion') {
 <div class="badge-sim"><?=$isSimulated?'Simulado':'Oficial'?></div>
 </div>
 <div class="section-title"><div><p class="eyebrow">TRAZABILIDAD</p><h2>Afirmaciones e historial</h2></div></div>
-<?php foreach($claims as $a):?><article class="panel claim-card <?=((int)$a['es_historica']===1?'old-version':'')?>"><div class="claim-heading"><span class="pill <?=str_contains($a['estado_evidencia'],'Sugerido')?'suggested':'neutral'?>"><?=e($a['estado_evidencia'])?></span><span class="version"><?=e($a['codigo'])?> · Versión <?= (int)$a['numero_version']?><?=((int)$a['es_historica']===1?' · Histórica':' · Actual')?></span></div><h3><?=e($a['atributo'])?></h3><p class="claim-value"><?=e($a['valor'])?></p><blockquote><?=e($a['fragmento_literal'])?></blockquote><div class="source-meta"><a href="<?=e($a['url'])?>" target="_blank" rel="noopener noreferrer"><?=e($a['fuente_titulo'])?> ↗</a><span>Dato: <?=e($a['fecha_dato'] ?: 'No indicada en la fuente')?></span><span>Consulta: <?=e($a['fecha_consulta'])?></span><span>Vigencia: <?=e($a['estado_vigencia'])?></span><small><?=e($a['fuente_codigo'])?><?=((int)$a['fuente_simulada']===1?' · Simulada':'')?></small></div></article><?php endforeach;?>
+<?php foreach($claims as $a):?><article class="panel claim-card <?=((int)$a['es_historica']===1?'old-version':'')?>"><div class="claim-heading"><span class="pill <?=str_contains($a['estado_evidencia'],'Sugerido')?'suggested':'neutral'?>"><?=e($a['estado_evidencia'])?></span><span class="version"><?=e($a['codigo'])?> · Versión <?= (int)$a['numero_version']?><?=((int)$a['es_historica']===1?' · Histórica':' · Actual')?></span></div><h3><?=e($a['atributo'])?></h3><p class="claim-value"><?=e($a['valor'])?></p><blockquote><?=e($a['fragmento_literal'])?></blockquote><div class="source-meta"><a href="<?=safe_url($a['url'])?>" target="_blank" rel="noopener noreferrer"><?=e($a['fuente_titulo'])?> ↗</a><span>Dato: <?=e($a['fecha_dato'] ?: 'No indicada en la fuente')?></span><span>Consulta: <?=e($a['fecha_consulta'])?></span><span>Vigencia: <?=e($a['estado_vigencia'])?></span><small><?=e($a['fuente_codigo'])?><?=((int)$a['fuente_simulada']===1?' · Simulada':'')?></small></div></article><?php endforeach;?>
 <?php if(!$claims):?><div class="panel empty">Este registro aún no tiene afirmaciones vinculadas.</div><?php endif;?>
 <?php endif;?>
 <?php elseif ($page === 'afirmacion'):
@@ -544,7 +537,7 @@ entity.addEventListener('change',filterTargets);target.addEventListener('change'
         $stAcc->execute([$expedienteId]);
         $accionesGuardadas = $stAcc->fetchAll();
     } catch (PDOException $e) {
-        $errorAcciones = 'La tabla accion_r01 aún no está disponible; ejecuta database/migration_dia5.sql.';
+        $errorAcciones = 'La sección de acciones R01 aún no está disponible; verifica el esquema de la base de datos.';
     }
 
     $informesAuditoria = [];
@@ -552,7 +545,7 @@ entity.addEventListener('change',filterTargets);target.addEventListener('change'
     try {
         $informesAuditoria = $pdo->query('SELECT id, fecha_ejecucion, total_vacios, resumen, origen FROM informe_auditoria ORDER BY fecha_ejecucion DESC, id DESC LIMIT 20')->fetchAll();
     } catch (PDOException $e) {
-        $errorInformes = 'La tabla informe_auditoria aún no está disponible; ejecuta database/migration_dia5.sql.';
+        $errorInformes = 'La sección de informes de auditoría aún no está disponible; verifica el esquema de la base de datos.';
     }
 ?>
 <section class="page-heading">
@@ -761,7 +754,7 @@ entity.addEventListener('change',filterTargets);target.addEventListener('change'
         $stRep->execute([$expedienteId]);
         $planAceptado = $stRep->fetchAll();
     } catch (PDOException $e) {
-        $errorPlanReporte = 'La tabla accion_r01 aún no está disponible; ejecuta database/migration_dia5.sql.';
+        $errorPlanReporte = 'La sección de plan R01 aún no está disponible; verifica el esquema de la base de datos.';
     }
 ?>
 <section class="page-heading">

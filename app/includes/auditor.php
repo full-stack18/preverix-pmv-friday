@@ -28,6 +28,7 @@ class AuditorVaciosPreverix
     public const ESTADO_CON_EVIDENCIA_CLIENTE = 'Con evidencia del cliente';
 
     public const MENSAJE_CIERRE_SIN_VACIOS = 'Sin vacíos detectados en las fuentes registradas; esto no prueba que no existan otros cargos.';
+    public const FRASE_CIERRE_NO_EXHAUSTIVIDAD = 'Esta auditoría no declara exhaustividad. Las celdas sin evidencia no implican que los cargos no existan.';
 
     /** @var array<string, array<string, array{prioridad: string, hipotesis: string, consulta_es: string, consulta_en: string}>> */
     private const RESUMEN_D0 = [
@@ -94,7 +95,7 @@ class AuditorVaciosPreverix
     ];
 
     /**
-     * Evalúa deterministamente las 9 celdas (3 familias x 3 niveles) del expediente.
+     * Evalúa deterministamente las 9 celdas (3 familias x 3 niveles) del expediente desde MySQL.
      *
      * @return array<string, mixed>
      */
@@ -106,31 +107,13 @@ class AuditorVaciosPreverix
              WHERE expediente_id = ?'
         );
         $stmtCeldas->execute([$expedienteId]);
-        $celdasPorClave = [];
-        foreach ($stmtCeldas->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $clave = $row['familia'] . '||' . $row['nivel'];
-            $celdasPorClave[$clave] = $row;
-        }
+        $celdasBd = $stmtCeldas->fetchAll(PDO::FETCH_ASSOC);
 
         $cargosRows = $pdo->query(
             'SELECT id, codigo, titulo_original, idioma_titulo, traduccion, familia, nivel, es_simulado
              FROM cargo
              ORDER BY familia, nivel, id'
         )->fetchAll(PDO::FETCH_ASSOC);
-
-        $cargosPorClave = [];
-        foreach ($cargosRows as $cargo) {
-            $clave = $cargo['familia'] . '||' . $cargo['nivel'];
-            $cargosPorClave[$clave][] = [
-                'id' => (int)$cargo['id'],
-                'codigo' => (string)$cargo['codigo'],
-                'titulo_original' => (string)$cargo['titulo_original'],
-                'idioma_titulo' => (string)$cargo['idioma_titulo'],
-                'traduccion' => $cargo['traduccion'] !== null ? (string)$cargo['traduccion'] : null,
-                'es_simulado' => (int)$cargo['es_simulado'] === 1,
-                'afirmaciones_vigentes' => 0,
-            ];
-        }
 
         $afirmacionesRows = $pdo->query(
             "SELECT
@@ -152,13 +135,56 @@ class AuditorVaciosPreverix
              ORDER BY c.familia, c.nivel, a.id"
         )->fetchAll(PDO::FETCH_ASSOC);
 
+        return $this->auditarDesdeDatos($celdasBd, $cargosRows, $afirmacionesRows, $expedienteId, $simularTodoCubierto);
+    }
+
+    /**
+     * Evalúa deterministamente las 9 celdas (3 familias x 3 niveles) en memoria sin MySQL ni IA (Enmienda D6-01).
+     *
+     * @param list<array<string, mixed>> $celdasBd
+     * @param list<array<string, mixed>> $cargosRows
+     * @param list<array<string, mixed>> $afirmacionesRows
+     * @return array<string, mixed>
+     */
+    public function auditarDesdeDatos(
+        array $celdasBd,
+        array $cargosRows,
+        array $afirmacionesRows,
+        int $expedienteId = 1,
+        bool $simularTodoCubierto = false
+    ): array {
+        $celdasPorClave = [];
+        foreach ($celdasBd as $row) {
+            $clave = ($row['familia'] ?? '') . '||' . ($row['nivel'] ?? '');
+            $celdasPorClave[$clave] = $row;
+        }
+
+        $cargosPorClave = [];
+        foreach ($cargosRows as $cargo) {
+            $clave = ($cargo['familia'] ?? '') . '||' . ($cargo['nivel'] ?? '');
+            $cargosPorClave[$clave][] = [
+                'id' => (int)($cargo['id'] ?? 0),
+                'codigo' => (string)($cargo['codigo'] ?? ''),
+                'titulo_original' => (string)($cargo['titulo_original'] ?? ''),
+                'idioma_titulo' => (string)($cargo['idioma_titulo'] ?? 'es'),
+                'traduccion' => isset($cargo['traduccion']) && $cargo['traduccion'] !== null ? (string)$cargo['traduccion'] : null,
+                'es_simulado' => (int)($cargo['es_simulado'] ?? 0) === 1,
+                'afirmaciones_vigentes' => 0,
+            ];
+        }
+
         $afirmacionesPorClave = [];
         $conteoPorCargo = [];
         foreach ($afirmacionesRows as $af) {
-            $clave = $af['familia'] . '||' . $af['nivel'];
+            if ((int)($af['es_historica'] ?? 0) === 1 || (string)($af['estado_vigencia'] ?? '') === 'histórico') {
+                continue;
+            }
+            $clave = ($af['familia'] ?? '') . '||' . ($af['nivel'] ?? '');
             $afirmacionesPorClave[$clave][] = $af;
-            $cargoId = (int)$af['cargo_id'];
-            $conteoPorCargo[$cargoId] = ($conteoPorCargo[$cargoId] ?? 0) + 1;
+            $cargoId = (int)($af['cargo_id'] ?? 0);
+            if ($cargoId > 0) {
+                $conteoPorCargo[$cargoId] = ($conteoPorCargo[$cargoId] ?? 0) + 1;
+            }
         }
 
         $conteoEstados = [
@@ -209,7 +235,7 @@ class AuditorVaciosPreverix
 
                 $afirmacionesCelda = $afirmacionesPorClave[$clave] ?? [];
                 foreach ($afirmacionesCelda as $af) {
-                    if ((int)$af['cargo_simulado'] === 1 || (int)$af['fuente_simulada'] === 1) {
+                    if ((int)($af['cargo_simulado'] ?? 0) === 1 || (int)($af['fuente_simulada'] ?? 0) === 1) {
                         $tieneSimulados = true;
                     }
                 }
@@ -283,7 +309,7 @@ class AuditorVaciosPreverix
 
         $totalVacios = count($vacios);
         $mensajeCierre = $totalVacios === 0
-            ? self::MENSAJE_CIERRE_SIN_VACIOS
+            ? self::MENSAJE_CIERRE_SIN_VACIOS . ' ' . self::FRASE_CIERRE_NO_EXHAUSTIVIDAD
             : sprintf(
                 'Se detectaron %d vacíos pendientes en %d celdas aplicables (%d sin evidencia, %d solo sugeridas, %d con evidencia parcial); los hallazgos reflejan únicamente las fuentes registradas y no implican ausencia de otros cargos.',
                 $totalVacios,
@@ -307,13 +333,14 @@ class AuditorVaciosPreverix
             'matriz' => $matriz,
             'vacios' => $vacios,
             'mensaje_cierre' => $mensajeCierre,
+            'frase_cierre' => self::FRASE_CIERRE_NO_EXHAUSTIVIDAD,
         ];
     }
 
     /**
      * @param array<string, mixed>|null $dbCelda
      */
-    private function esCeldaNoAplicable(?array $dbCelda): bool
+    public function esCeldaNoAplicable(?array $dbCelda): bool
     {
         if ($dbCelda === null) {
             return false;
@@ -331,7 +358,7 @@ class AuditorVaciosPreverix
     /**
      * @param list<array<string, mixed>> $afirmaciones
      */
-    private function clasificarEstadoCelda(array $afirmaciones): string
+    public function clasificarEstadoCelda(array $afirmaciones): string
     {
         if (count($afirmaciones) === 0) {
             return self::ESTADO_SIN_EVIDENCIA;

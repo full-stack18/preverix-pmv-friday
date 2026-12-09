@@ -1,9 +1,11 @@
 <?php
 declare(strict_types=1);
 
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
 header('Content-Type: application/json; charset=utf-8');
 
-if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     http_response_code(405);
     echo json_encode([
         'ok' => false,
@@ -17,7 +19,7 @@ if (!is_file($configPath)) {
     http_response_code(500);
     echo json_encode([
         'ok' => false,
-        'error' => 'Falta app/config.php para conectar con la base de datos.',
+        'error' => 'Configuración de base de datos no disponible.',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -32,10 +34,11 @@ try {
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
 } catch (Throwable $e) {
+    error_log('PREVERIX API auditoria DB error: ' . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         'ok' => false,
-        'error' => 'No se pudo conectar a MySQL.',
+        'error' => 'No se pudo conectar con la base de datos.',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -56,11 +59,13 @@ try {
         'expediente_id' => $resultado['expediente_id'],
         'total_vacios' => $resultado['total_vacios'],
         'mensaje_cierre' => $resultado['mensaje_cierre'],
+        'frase_cierre' => $resultado['frase_cierre'],
         'conteo_por_estado' => $resultado['conteo_por_estado'],
         'vacios' => $resultado['vacios'],
         'celdas' => $resultado['celdas'],
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $e) {
+    error_log('PREVERIX API auditoria error: ' . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         'ok' => false,
