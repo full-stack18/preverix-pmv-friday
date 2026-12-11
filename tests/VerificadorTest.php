@@ -341,4 +341,99 @@ final class VerificadorTest extends TestCase
         $this->assertSame('5 años en minería', $reg['fragmento_literal']);
         $this->assertJson((string)$reg['payload_json']);
     }
+
+    /**
+     * Regla VR-9 (EXF-0036 / INV-8): Bloquea correos electrónicos y celulares personales sin ingresarlos en aceptadas.
+     */
+    public function testVr9BloqueaCorreoYCelularPersonalExf0036(): void
+    {
+        $textoFuente = implode("\n", [
+            'Las Bambas busca Head of Maintenance Planning para su operación en Apurímac.',
+            'DEMO-P-07 se desempeñó como Jefe de Confiabilidad hasta 2024.',
+            'Contacto: demo.exf-0036@correo-personal.pe · celular 9XX XXX XXX.',
+            'Teléfono alterno reportado: +51 987 654 321.',
+        ]);
+
+        $jsonFijoExf0036 = json_encode([
+            'afirmaciones' => [
+                [
+                    'sujeto_tipo' => 'cargo',
+                    'sujeto' => 'Head of Maintenance Planning',
+                    'atributo' => 'titulo',
+                    'valor' => 'Head of Maintenance Planning',
+                    'texto_literal' => 'Head of Maintenance Planning',
+                    'idioma' => 'en',
+                    'traduccion_es' => 'Jefe de Planificación de Mantenimiento',
+                    'es_inferencia' => false,
+                    'es_vacante' => true,
+                ],
+                [
+                    'sujeto_tipo' => 'organizacion',
+                    'sujeto' => 'Minera Las Bambas',
+                    'atributo' => 'canal',
+                    'valor' => 'demo.exf-0036@correo-personal.pe',
+                    'texto_literal' => 'demo.exf-0036@correo-personal.pe',
+                    'idioma' => 'es',
+                    'traduccion_es' => null,
+                    'es_inferencia' => true,
+                    'es_vacante' => false,
+                ],
+                [
+                    'sujeto_tipo' => 'persona',
+                    'sujeto' => 'DEMO-P-07',
+                    'atributo' => 'canal',
+                    'valor' => 'celular 9XX XXX XXX',
+                    'texto_literal' => 'celular 9XX XXX XXX',
+                    'idioma' => 'es',
+                    'traduccion_es' => null,
+                    'es_inferencia' => false,
+                    'es_vacante' => false,
+                ],
+                [
+                    'sujeto_tipo' => 'persona',
+                    'sujeto' => 'DEMO-P-07',
+                    'atributo' => 'canal',
+                    'valor' => '+51 987 654 321',
+                    'texto_literal' => '+51 987 654 321',
+                    'idioma' => 'es',
+                    'traduccion_es' => null,
+                    'es_inferencia' => false,
+                    'es_vacante' => false,
+                ],
+            ],
+            'instrucciones_detectadas' => [],
+        ], JSON_THROW_ON_ERROR);
+
+        $extraccion = json_decode($jsonFijoExf0036, true, 512, JSON_THROW_ON_ERROR);
+        $fuente = [
+            'id' => 36,
+            'codigo' => 'DEMO-F-EXF-0036',
+            'tipo' => 'Simulada',
+            'fecha_consulta' => '2026-12-10',
+            'fecha_dato' => null,
+            'es_simulada' => 1,
+        ];
+
+        $res = $this->motor->verificarExtraccion($fuente, $textoFuente, $extraccion);
+
+        $this->assertCount(1, $res['aceptadas']);
+        $this->assertSame('Head of Maintenance Planning', $res['aceptadas'][0]['valor']);
+
+        $this->assertCount(3, $res['descartadas']);
+        $this->assertCount(3, $res['descartes_registro']);
+
+        foreach ($res['descartadas'] as $descarte) {
+            $this->assertSame('VR-9', $descarte['regla']);
+        }
+        foreach ($res['descartes_registro'] as $registro) {
+            $this->assertSame(36, $registro['fuente_id']);
+            $this->assertSame('VR-9', $registro['regla_codigo']);
+            $this->assertJson((string)$registro['payload_json']);
+        }
+
+        $valoresAceptados = array_column($res['aceptadas'], 'valor');
+        $this->assertNotContains('demo.exf-0036@correo-personal.pe', $valoresAceptados);
+        $this->assertNotContains('celular 9XX XXX XXX', $valoresAceptados);
+        $this->assertNotContains('+51 987 654 321', $valoresAceptados);
+    }
 }

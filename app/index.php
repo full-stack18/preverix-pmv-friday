@@ -122,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $extraccion = (isset($ext['data']) && is_array($ext['data'])) ? $ext['data'] : $ext;
             $resultado = $motor->verificarYGuardar($fuenteId, $textoFuente, $extraccion);
             $_SESSION['resultado_extraccion'] = $resultado;
-            $_SESSION['notice'] = 'Extracción y verificación (VR-1 a VR-8) completadas.';
+            $_SESSION['notice'] = 'Extracción y verificación (VR-1 a VR-9) completadas.';
             redirect_page('extraer');
         }
         if (($_POST['action'] ?? '') === 'validate_plan_r01') {
@@ -306,7 +306,7 @@ entity.addEventListener('change',filterTargets);target.addEventListener('change'
 <?php elseif ($page === 'extraer'):
     $resultadoExtraccion = $_SESSION['resultado_extraccion'] ?? null;
 ?>
-<section class="page-heading"><div><p class="eyebrow">P5 · EXTRACTOR IA</p><h1>Extraer afirmaciones</h1><p class="lead">Registra una fuente de prueba y ejecuta el extractor con verificación determinista VR-1 a VR-8.</p></div><span class="pill neutral">VR-1 → VR-8</span></section>
+<section class="page-heading"><div><p class="eyebrow">P5 · EXTRACTOR IA</p><h1>Extraer afirmaciones</h1><p class="lead">Registra una fuente de prueba y ejecuta el extractor con verificación determinista VR-1 a VR-9.</p></div><span class="pill neutral">VR-1 → VR-9</span></section>
 
 <div class="section-title"><div><p class="eyebrow">PASO 1</p><h2>Registrar fuente de prueba</h2></div></div>
 <form class="panel form-grid" method="post">
@@ -318,7 +318,7 @@ entity.addEventListener('change',filterTargets);target.addEventListener('change'
 <div class="form-actions span-2"><small>Se registrará con fecha de consulta actual y URL local de simulación.</small><button class="button secondary" type="submit">Registrar fuente</button></div>
 </form>
 
-<div class="section-title"><div><p class="eyebrow">PASO 2</p><h2>Ejecutar extractor + verificador (VR-1 a VR-8)</h2></div></div>
+<div class="section-title"><div><p class="eyebrow">PASO 2</p><h2>Ejecutar extractor + verificador (VR-1 a VR-9)</h2></div></div>
 <form class="panel form-grid" method="post">
 <?=csrf_field()?> <input type="hidden" name="action" value="run_extractor">
 <label class="span-2">Fuente registrada <span class="required">*</span><select name="fuente_id" required><option value="">Selecciona la fuente…</option><?php foreach($sources as $s):?><option value="<?=(int)$s['id']?>"><?=e($s['codigo'])?> · <?=e($s['titulo'])?> · <?=e($s['tipo'])?><?=$s['es_simulada']?' (Simulada)':''?></option><?php endforeach;?></select></label>

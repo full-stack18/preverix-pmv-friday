@@ -1,0 +1,149 @@
+{
+  "plan_r01": [
+    {
+      "paso": 1,
+      "hito": "registro",
+      "accion": "Verificar los requisitos vigentes en el portal oficial de proveedores de Minera Las Bambas (lasbambas.com) y preparar el expediente de inscripción corporativa; no asumir pasos no publicados ni usar correos personales descartados de DEMO-F-EXF-0036.",
+      "cargo_o_canal": "AFI-OFF-003 · Registro para Proveedores - Las Bambas (canal oficial)",
+      "pertinencia": "alta",
+      "confianza": "Media - Declarado por el profesional",
+      "afirmaciones_citadas": [
+        "AFI-OFF-003"
+      ],
+      "es_verificacion": true,
+      "simulado": false
+    },
+    {
+      "paso": 2,
+      "hito": "categoría",
+      "accion": "Verificar en el portal oficial de proveedores la categoría de bienes y suministros aplicable a rejillas, plataformas, tuberías y revestimientos de FRP/PRFV antes de completar el alta documental.",
+      "cargo_o_canal": "AFI-OFF-003 · Registro para Proveedores - Las Bambas (canal oficial)",
+      "pertinencia": "alta",
+      "confianza": "Media - Declarado por el profesional",
+      "afirmaciones_citadas": [
+        "AFI-OFF-003"
+      ],
+      "es_verificacion": true,
+      "simulado": false
+    },
+    {
+      "paso": 3,
+      "hito": "interlocutor",
+      "accion": "Verificar en fuentes oficiales públicas si existe una posición vigente equivalente a Gerente de Compras o a la vacante simulada Head of Maintenance Planning en Apurímac (DEMO-F-EXF-0036). Dado que DEMO-CAR-001 es un registro simulado (DEMO / dato de prueba) sugerido por PREVERIX y que en DEMO-F-EXF-0036 DEMO-P-07 cesó en 2024 y su atribución de compras de PRFV es solo un rumor de terceros ('Según colegas...'), formular exclusivamente como verificación documental sin contacto directo.",
+      "cargo_o_canal": "DEMO-CAR-001 · Gerente de Compras (registro simulado DEMO / dato de prueba)",
+      "pertinencia": "alta",
+      "confianza": "Baja - Sugerido por PREVERIX",
+      "afirmaciones_citadas": [
+        "DEMO-CAR-001",
+        "DEMO-AFI-004"
+      ],
+      "es_verificacion": true,
+      "simulado": true
+    },
+    {
+      "paso": 4,
+      "hito": "interlocutor",
+      "accion": "Corroborar en fuentes públicas oficiales si existen jefaturas o superintendencias de compras activas en la operación. DEMO-CAR-002 (Procurement Superintendent) es un registro simulado (DEMO / dato de prueba) en estado Pendiente o en conflicto, por lo que no habilita contacto comercial directo.",
+      "cargo_o_canal": "DEMO-CAR-002 · Procurement Superintendent (registro simulado DEMO / dato de prueba)",
+      "pertinencia": "alta",
+      "confianza": "Baja - Pendiente o en conflicto",
+      "afirmaciones_citadas": [
+        "DEMO-CAR-002",
+        "DEMO-AFI-005"
+      ],
+      "es_verificacion": true,
+      "simulado": true
+    },
+    {
+      "paso": 5,
+      "hito": "presentación",
+      "accion": "Elaborar dossier técnico corporativo de soluciones FRP/PRFV (rejillas, plataformas y tuberías para planta y chancado) dirigido formalmente a Minera Las Bambas S.A. para su eventual carga únicamente en el canal oficial de proveedores, verificando vigencia de requisitos.",
+      "cargo_o_canal": "AFI-OFF-001 · Minera Las Bambas S.A. / AFI-OFF-003 · Portal oficial de proveedores",
+      "pertinencia": "alta",
+      "confianza": "Media - Declarado por el profesional y Confirmado por el cliente",
+      "afirmaciones_citadas": [
+        "AFI-OFF-001",
+        "AFI-OFF-003"
+      ],
+      "es_verificacion": true,
+      "simulado": false
+    },
+    {
+      "paso": 6,
+      "hito": "evaluación",
+      "accion": "Investigar en fuentes oficiales del cliente los criterios de homologación técnica y contractual de proyectos y contratos, contrastando la hipótesis de Procura de proyectos y Contratos (registros simulados DEMO / dato de prueba). No atribuir autoridad de compra a DEMO-P-11 (solo experiencia técnica en chancadoras en DEMO-F-EXF-0036) ni asumir vigencia de DEMO-P-07.",
+      "cargo_o_canal": "DEMO-CAR-004 · Gerente de Procura de Proyectos y DEMO-CAR-007 · Gerente de Contratos (registros simulados DEMO / dato de prueba)",
+      "pertinencia": "media",
+      "confianza": "Baja - Sugerido por PREVERIX",
+      "afirmaciones_citadas": [
+        "DEMO-CAR-004",
+        "DEMO-AFI-007",
+        "DEMO-CAR-007",
+        "DEMO-AFI-026"
+      ],
+      "es_verificacion": true,
+      "simulado": true
+    },
+    {
+      "paso": 7,
+      "hito": "solicitud de cotización",
+      "accion": "Monitorear exclusivamente el canal oficial de proveedores de Minera Las Bambas para verificar cómo se publican o canalizan solicitudes de cotización (RFQ) tras completar el registro y la evaluación; no asumir licitaciones abiertas ni contactar por medios personales.",
+      "cargo_o_canal": "AFI-OFF-003 · Registro para Proveedores - Las Bambas (canal oficial)",
+      "pertinencia": "alta",
+      "confianza": "Media - Declarado por el profesional",
+      "afirmaciones_citadas": [
+        "AFI-OFF-003"
+      ],
+      "es_verificacion": true,
+      "simulado": false
+    }
+  ],
+  "vacios_que_limitan_el_plan": [
+    {
+      "celda": "Compras de bienes · Gerencia",
+      "estado": "Solo sugerida",
+      "impacto": "Las 3 afirmaciones vigentes de la celda (incluida la vacante simulada Head of Maintenance Planning en Apurímac de DEMO-F-EXF-0036 y DEMO-AFI-004) están en Sugerido por PREVERIX sin respaldo público oficial del cliente."
+    },
+    {
+      "celda": "Compras de bienes · Jefatura o Superintendencia",
+      "estado": "Solo sugerida",
+      "impacto": "DEMO-AFI-005 (DEMO-CAR-002) permanece en Pendiente o en conflicto; impide identificar un jefe o superintendente de compras confirmado."
+    },
+    {
+      "celda": "Compras de bienes · Profesional",
+      "estado": "Solo sugerida",
+      "impacto": "DEMO-AFI-030 (DEMO-CAR-003) está en Sugerido por PREVERIX con vigencia pendiente; falta evidencia operativa confirmada."
+    },
+    {
+      "celda": "Procura de proyectos · Gerencia",
+      "estado": "Evidencia parcial",
+      "impacto": "DEMO-AFI-007 (DEMO-CAR-004) solo cuenta con estado Declarado por el profesional y vigencia pendiente; requiere fuente oficial."
+    },
+    {
+      "celda": "Procura de proyectos · Jefatura o Superintendencia",
+      "estado": "Solo sugerida",
+      "impacto": "DEMO-AFI-008 (DEMO-CAR-005) figura como Validado por el usuario (anotación, no evidencia pública); requiere fuente oficial."
+    },
+    {
+      "celda": "Procura de proyectos · Profesional",
+      "estado": "Sin evidencia",
+      "impacto": "Ninguna afirmación vigente apunta a esta celda (DEMO-AFI-009 está en estado histórico); requiere búsqueda pública en ES/EN."
+    },
+    {
+      "celda": "Contratos · Gerencia",
+      "estado": "Solo sugerida",
+      "impacto": "DEMO-AFI-026 (DEMO-CAR-007) está en Sugerido por PREVERIX con vigencia pendiente; limita el conocimiento de lineamientos contractuales."
+    },
+    {
+      "celda": "Contratos · Jefatura o Superintendencia",
+      "estado": "Solo sugerida",
+      "impacto": "DEMO-AFI-027 (DEMO-CAR-008) permanece en Pendiente o en conflicto; sin respaldo público validado."
+    },
+    {
+      "celda": "Contratos · Profesional",
+      "estado": "Evidencia parcial",
+      "impacto": "DEMO-AFI-028 y DEMO-AFI-029 presentan evidencia de tercero/profesional con vigencia pendiente, sin confirmación del cliente."
+    }
+  ],
+  "advertencia": "El plan no garantiza una solicitud de cotización."
+}

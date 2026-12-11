@@ -2,12 +2,14 @@
 declare(strict_types=1);
 
 /**
- * Motor de extracción asistida por IA (Gemini) y validación determinista VR-1..VR-8
+ * Motor de extracción asistida por IA (Gemini) y validación determinista VR-1..VR-9
  * compatible con database/schema.sql y database/migration_dia4.sql.
  */
 class MotorIAPreverix
 {
     private const DEFAULT_MODEL = 'gemini-2.5-flash';
+    private const PATRON_CORREO_PII = '/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i';
+    private const PATRON_CELULAR_PII = '/(?<!\d)(?:\+?51[\s-]?)?9(?:[\s-]?\d|[\s-]?X){8}(?![\dX])/i';
 
     private const SUJETOS_PERMITIDOS = ['organizacion', 'cargo', 'persona'];
     private const ATRIBUTOS_PERMITIDOS = [
@@ -525,7 +527,33 @@ class MotorIAPreverix
     }
 
     /**
-     * Orquestador 100% puro (sin MySQL ni HTTP a Gemini) que evalúa VR-1..VR-8 sobre arreglos fijos.
+     * VR-9 (INV-8 / Ley N.° 29733): Rechaza toda afirmación cuyo valor o texto_literal
+     * contenga un correo electrónico o un número celular/móvil personal.
+     *
+     * @param array<string, mixed> $af
+     */
+    public function vr9_validarSinContactoPersonal(array $af): ?string
+    {
+        $valor = (string)($af['valor'] ?? '');
+        $textoLiteral = (string)($af['texto_literal'] ?? '');
+
+        foreach ([$valor, $textoLiteral] as $campo) {
+            if ($campo === '') {
+                continue;
+            }
+            if (preg_match(self::PATRON_CORREO_PII, $campo) === 1) {
+                return 'VR-9: Propuesta rechazada por contener correo electrónico de contacto (INV-8).';
+            }
+            if (preg_match(self::PATRON_CELULAR_PII, $campo) === 1) {
+                return 'VR-9: Propuesta rechazada por contener número celular/teléfono móvil personal (INV-8).';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Orquestador 100% puro (sin MySQL ni HTTP a Gemini) que evalúa VR-1..VR-9 sobre arreglos fijos.
      *
      * @param array<string, mixed> $fuente
      * @param array<string, mixed> $extraccion
@@ -596,6 +624,13 @@ class MotorIAPreverix
             if ($errorVr5 !== null) {
                 $descartadas[] = $this->formatearDescarteSalida('VR-5', $errorVr5, $af);
                 $descartesRegistro[] = $this->vr8_construirRegistroDescarte($fuenteId, 'VR-5', $errorVr5, $af);
+                continue;
+            }
+
+            $errorVr9 = $this->vr9_validarSinContactoPersonal($af);
+            if ($errorVr9 !== null) {
+                $descartadas[] = $this->formatearDescarteSalida('VR-9', $errorVr9, $af);
+                $descartesRegistro[] = $this->vr8_construirRegistroDescarte($fuenteId, 'VR-9', $errorVr9, $af);
                 continue;
             }
 
@@ -689,7 +724,7 @@ class MotorIAPreverix
     }
 
     /**
-     * Orquestador principal: actualiza fuente.fragmento y aplica VR-6 -> VR-2 -> VR-5 -> VR-3/VR-4
+     * Orquestador principal: actualiza fuente.fragmento y aplica VR-6 -> VR-2 -> VR-5 -> VR-9 -> VR-3/VR-4
      * -> resolución/creación de entidad -> VR-7 -> INSERT en afirmacion.
      *
      * @param array<string, mixed> $extraccion
@@ -767,7 +802,15 @@ class MotorIAPreverix
                 continue;
             }
 
-            // 4. VR-3 / VR-4: estados de evidencia y vigencia
+            // 4. VR-9: bloqueo de PII / datos personales de contacto (INV-8)
+            $errorVr9 = $this->vr9_validarSinContactoPersonal($af);
+            if ($errorVr9 !== null) {
+                $this->vr8_registrarDescarte($fuenteId, 'VR-9', $errorVr9, $af);
+                $descartadas[] = $this->formatearDescarteSalida('VR-9', $errorVr9, $af);
+                continue;
+            }
+
+            // 5. VR-3 / VR-4: estados de evidencia y vigencia
             $estados = $this->vr3_vr4_calcularEstados($af, $fuente);
 
             // 5. Resolución/creación de entidad + VR-7 + INSERT en afirmacion
